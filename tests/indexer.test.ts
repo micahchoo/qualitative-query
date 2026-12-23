@@ -30,6 +30,38 @@ describe("vault index", () => {
     expect(index.blocks).toEqual([]);
   });
 
+  it.each(["while it is read", "before it is read"])("does not call a note unreadable when it was deleted %s", async when => {
+    const note = file("a.md", 1), files = [note];
+    let index!: VaultIndex;
+    const gone = () => { files.length = 0; index.remove("a.md"); };
+    index = new VaultIndex(vaultFor(files, async () => { if (when === "while it is read") gone(); throw new Error("ENOENT"); }));
+    if (when === "before it is read") gone();
+    await index.indexFile(note as any);
+    expect(index.unreadable).toBeUndefined();
+    expect(index.blocks).toEqual([]);
+  });
+
+  it("reports a note it cannot read until that note is read or deleted, and no longer", async () => {
+    const a = file("a.md", 1), b = file("b.md", 1), locked = new Set(["a.md", "b.md"]);
+    const index = new VaultIndex(vaultFor([a, b], async current => { if (locked.has(current.path)) throw new Error("EACCES"); return "words"; }));
+    await expect(index.indexFile(a as any)).rejects.toThrow("EACCES");
+    await expect(index.indexFile(b as any)).rejects.toThrow("EACCES");
+    expect(index.unreadable).toBe("a.md");
+    index.remove("a.md");
+    expect(index.unreadable).toBe("b.md");
+    locked.clear();
+    await index.indexFile(b as any);
+    expect(index.unreadable).toBeUndefined();
+  });
+
+  it("reads the notes after one it cannot read, and still says so", async () => {
+    const files = [file("a.md", 1), file("b.md", 1)];
+    const index = new VaultIndex(vaultFor(files, async current => { if (current.path === "a.md") throw new Error("EACCES"); return "words"; }));
+    await expect(index.initialScan()).rejects.toThrow("EACCES");
+    expect(index.unreadable).toBe("a.md");
+    expect(index.blocks.map(block => block.path)).toEqual(["b.md"]);
+  });
+
   it("keeps the newer read when an older read resolves later", async () => {
     const oldRead = deferred<string>();
     const oldFile = file("a.md", 1);

@@ -1,126 +1,484 @@
-import { Component, MarkdownRenderer, TFile, type App } from "obsidian";
-import type { Block, Judgement, QueryResult, QuerySpec } from "./types";
-import { visibleSelection, type Expansion } from "./selection";
+import { Component, MarkdownRenderer, setIcon, TFile, type App } from "obsidian";
+import { displayText } from "./markdown";
+import { refKey, type MissingInclusion, type RemovedPassage, type Review } from "./manual-selection";
+import type { Expansion, ShownPassage } from "./selection";
 import { MAX_CONTEXT_CHARS } from "./limits";
+import type { Block, Judgement, QueryResult, QuerySpec } from "./types";
 
 /** Only the fence language changes; authored source content remains intact. */
 export function inertQueryBlocks(text: string): string {
   return text.replace(/^( {0,3})(`{3,}|~{3,})(?:qualitative-query|qq)[ \t]*$/gm, "$1$2text");
 }
 
-export async function renderResult(
-  app: App,
-  container: HTMLElement,
-  result: QueryResult,
-  spec: QuerySpec,
-  component: Component,
-  expand?: Expansion,
-  onInclude?: (judgement: Judgement, include: boolean) => Promise<void>,
-  belowThreshold = false,
-): Promise<void> {
-  let active = true;
-  component.register(() => { active = false; });
-  container.empty();
-  container.addClass("qq-view");
-  if (result.stats) {
-    const s = result.stats;
-    container.createDiv({ cls: "qq-status", text: `Shortlisted ${s.shortlisted} passages from ${s.searchable} searchable blocks · ${s.overlapRemoved} overlaps removed${s.truncated ? ` · Window limit ${s.windowLimit} reached; more matches were available` : ""}.` });
-    container.createDiv({ cls: "qq-status", text: result.selection === "local"
-      ? "Local matches · Jev minimum score does not apply."
-      : `${s.checked} checked · ${s.cached} cached · ${s.shared} shared · ${s.requested} sent in ${s.requests} requests · ${s.retries} retries · ${s.skipped} skipped · ${s.passed} meet minimum score ${s.threshold}.` });
-    if (s.requests) container.createDiv({ cls: "qq-status", text: `Jev read ${s.inputTokens.toLocaleString()} input tokens · ${Math.round(s.requestMs / s.requests).toLocaleString()} ms average per request.` });
-    if (s.contextChars) container.createDiv({ cls: "qq-status", text: `Explicit context: ${s.contextChars.toLocaleString()} / ${MAX_CONTEXT_CHARS.toLocaleString()} characters.` });
-  }
-  if (result.belowThreshold?.length) {
-    const below = result.belowThreshold;
-    const details = container.createEl("details");
-    details.createEl("summary", { text: `${below.length} passages below minimum score` });
-    details.createEl("p", { text: "Highest scores first. These passages are not included when you save the selection." });
-    const list = details.createDiv();
-    const more = details.createEl("button", { text: "Show next 25" });
-    let offset = 0, busy = false;
-    const page = async () => {
-      if (busy || !active || offset >= below.length) return;
-      busy = true; more.disabled = true;
-      const stage = list.createDiv();
-      const chunk = below.slice(offset, offset + 25);
-      await renderResult(app, stage, { status: "ready", selection: "jev", candidates: [], judgements: chunk }, { ...spec, adjacent: 0 }, component, expand, onInclude, true);
-      if (!active) return;
-      offset += chunk.length; busy = false; more.disabled = false; more.hidden = offset >= below.length;
-    };
-    component.registerDomEvent(details, "toggle", () => { if (details.open && offset === 0) void page(); });
-    component.registerDomEvent(more, "click", () => { void page(); });
-  }
-  if (result.warning) container.createDiv({ cls: "qq-warning", text: result.warning });
-  if (result.status !== "ready") {
-    container.createDiv({ cls: result.status === "error" ? "qq-error" : "qq-status", text: result.error ?? "No matching passages found. Try a broader question." });
-    return;
-  }
-  for (const { judgement, block: initial } of visibleSelection(result.judgements, spec.adjacent ?? 0, expand)) {
-    if (!active) return;
-    const original = judgement.candidate;
-    let adjacent = spec.adjacent ?? 0;
-    const item = container.createDiv({ cls: "qq-result" });
-    const meta = item.createDiv({ cls: "qq-result-meta" });
-    const link = meta.createEl("a", { text: original.path, href: "#" });
-    component.registerDomEvent(link, "click", event => {
-      event.preventDefault();
-      const file = app.vault.getAbstractFileByPath(original.path);
-      if (!(file instanceof TFile)) return;
-      void app.workspace.getLeaf(event.ctrlKey || event.metaKey).openFile(file, { eState: { line: Math.max(0, original.lineStart - 1) } });
+/**
+ * What a reader can do to the Selection. `key` is the lasting name of a shown passage
+ * (`refKey`), so an action still finds it when lines moved before its turn came.
+ */
+export interface PanelActions {
+  include(judgement: Judgement): void;
+  undoInclusion(judgement: Judgement): void;
+  forgetInclusion(missing: MissingInclusion): void;
+  remove(key: string): void;
+  putBack(passage: RemovedPassage): void;
+  move(key: string, by: -1 | 1): void;
+  automaticOrder(): void;
+  save(): void;
+  /** Ask again after an update failed. */
+  retry(): void;
+}
+export interface PanelContent {
+  spec: QuerySpec;
+  review: Review;
+  shown: ShownPassage[];
+  /** False while passages are still being checked for the first time: the reader can read, not choose. */
+  settled: boolean;
+  /** The passage just removed, and the one it stood behind, for a way back where the reader acted. */
+  undo?: { passage: RemovedPassage; key: string; after?: string };
+}
+
+const BELOW_PAGE = 25;
+/** A press this near the last one, in CSS pixels, is a press on the same spot. A double tap strays this far. */
+const SAME_SPOT = 16;
+/** Longer than the gap in a double press, shorter than it takes to read what arrived and mean to press it. */
+const ARRIVAL_MS = 400;
+/** How long presses on one spot keep moving the passage they started with. */
+const MOVING_MS = 2000;
+interface Spot { x: number; y: number; at: number }
+const near = (spot: Spot | undefined, x: number, y: number, within: number): boolean =>
+  spot !== undefined && Math.hypot(spot.x - x, spot.y - y) <= SAME_SPOT && performance.now() - spot.at < within;
+const NOTHING_FOUND = "No matching passages found. Try a broader question.";
+/** Block IDs are not drawn, so adding one is no reason to draw a passage again. */
+const drawn = (block: Block): string => displayText(block).replace(/[ \t]*\^[A-Za-z0-9-]+[ \t]*$/gm, "").trimEnd();
+/** One line of a passage, for a list where its full text would be too much. */
+function excerpt(block: Block): string {
+  const line = drawn(block).replace(/^\s*(?:[-*+>]|\d+[.)])\s+/gm, "").replace(/\s+/g, " ").trim();
+  return line.length > 140 ? `${line.slice(0, 139).trimEnd()}…` : line;
+}
+
+interface Row {
+  key: string;
+  signature: string;
+  el: HTMLElement;
+  owner: Component;
+  judgement: Judgement;
+  /** Facts that change while the passage does not: its position, its lines, its neighbours. */
+  refresh(judgement: Judgement, position: number, count: number): void;
+}
+
+/**
+ * The passages of one Question on screen, for as long as its view lives.
+ *
+ * A passage already drawn is kept and moved, never drawn again. That is what holds the
+ * reader's focus, scroll position and open nearby text while results refresh under them;
+ * until 0.4.0 every refresh emptied the view first, and all three were lost.
+ */
+export class ResultPanel extends Component {
+  private readonly progressEl: HTMLElement;
+  private readonly liveEl: HTMLElement;
+  private readonly staleEl: HTMLElement;
+  private readonly staleText: HTMLElement;
+  private readonly toolsEl: HTMLElement;
+  private readonly saveButton: HTMLElement;
+  private readonly saveStatus: HTMLElement;
+  private readonly detailsEl: HTMLDetailsElement;
+  private readonly detailsSummary: HTMLElement;
+  private readonly factsEl: HTMLElement;
+  private readonly belowEl: HTMLDetailsElement;
+  private readonly belowSummary: HTMLElement;
+  private readonly belowList: HTMLElement;
+  private readonly belowMore: HTMLElement;
+  private readonly noticesEl: HTMLElement;
+  private readonly orderEl: HTMLElement;
+  private readonly listEl: HTMLElement;
+  private readonly removedEl: HTMLDetailsElement;
+  private readonly removedSummary: HTMLElement;
+  private readonly removedList: HTMLElement;
+  private rows: Row[] = [];
+  private belowRows: Row[] = [];
+  private belowCount = 0;
+  private busyBelow = false;
+  private undoEl?: HTMLElement;
+  private undo?: Component;
+  /** Where the pointer was last seen. */
+  private pointer?: { x: number; y: number };
+  /** Where a change put another control under a still pointer. */
+  private arrival?: Spot;
+  private moving?: Spot & { key: string; by: number };
+  private content?: PanelContent;
+  private notices?: Component;
+  private removed?: Component;
+  private closed = false;
+
+  constructor(private readonly app: App, private readonly container: HTMLElement, private readonly expand: Expansion, private readonly actions: PanelActions) {
+    super();
+    container.empty();
+    container.addClass("qq-view");
+    container.tabIndex = -1;
+    this.liveEl = container.createDiv({ cls: "qq-live", attr: { role: "status" } });
+    this.progressEl = container.createDiv({ cls: "qq-status qq-progress", text: "Finding passages…" });
+    this.staleEl = container.createDiv({ cls: "qq-stale" });
+    this.staleText = this.staleEl.createSpan({ cls: "qq-error" });
+    this.button(this, this.staleEl, "retry", "Try again", () => actions.retry());
+    this.toolsEl = container.createDiv({ cls: "qq-bake-actions" });
+    this.saveButton = this.button(this, this.toolsEl, "save", "Save passages", () => { if (this.saveButton.getAttribute("aria-disabled") !== "true") actions.save(); });
+    this.toolsEl.createEl("small", { text: " Makes a note that links to these passages. Adds block IDs to their notes." });
+    this.saveStatus = this.toolsEl.createEl("small", { attr: { role: "status" } });
+    this.detailsEl = container.createEl("details", { cls: "qq-details" });
+    this.detailsEl.open = !container.ownerDocument.body.classList.contains("is-phone");
+    this.detailsSummary = this.detailsEl.createEl("summary", { cls: "qq-status" });
+    this.factsEl = this.detailsEl.createDiv();
+    this.belowEl = container.createEl("details", { cls: "qq-below" });
+    this.belowSummary = this.belowEl.createEl("summary");
+    this.belowEl.createEl("p", { text: "Highest scores first. These passages are not included when you save the selection." });
+    this.belowList = this.belowEl.createDiv({ attr: { role: "list" } });
+    this.belowMore = this.button(this, this.belowEl, "more", `Show next ${BELOW_PAGE}`, () => { void this.showBelow(this.belowCount + BELOW_PAGE); });
+    this.registerDomEvent(this.belowEl, "toggle", () => { if (this.belowEl.open && !this.belowCount) void this.showBelow(BELOW_PAGE); });
+    this.noticesEl = container.createDiv();
+    this.orderEl = container.createDiv({ cls: "qq-status qq-order" });
+    this.orderEl.createSpan({ text: "You set this order. New matches go last. " });
+    this.button(this, this.orderEl, "automatic-order", "Use automatic order", () => actions.automaticOrder());
+    this.listEl = container.createDiv({ attr: { role: "list" } });
+    this.removedEl = container.createEl("details", { cls: "qq-removed", attr: { open: "" } });
+    this.removedSummary = this.removedEl.createEl("summary");
+    this.removedEl.createEl("p", { cls: "qq-status", text: "Not shown above and not saved. This question remembers your choice." });
+    this.removedList = this.removedEl.createDiv({ attr: { role: "list" } });
+    for (const el of [this.staleEl, this.toolsEl, this.detailsEl, this.belowEl, this.orderEl, this.removedEl]) el.hidden = true;
+    for (const type of ["pointerdown", "pointermove"] as const)
+      this.registerDomEvent(container, type, ({ clientX: x, clientY: y }) => { this.pointer = { x, y }; });
+    // A held key repeats its click. That is one press, and on these controls it would take one passage after another.
+    this.registerDomEvent(container, "keydown", event => {
+      const action = (event.target as HTMLElement).dataset?.qqAction;
+      if (event.repeat && action && ["remove", "include", "undo", "put-back", "forget"].includes(action)) event.preventDefault();
     });
-    meta.createSpan({ cls: "qq-breadcrumb", text: original.headingPath.join(" › ") });
-    if (result.selection !== "local" && spec.criteria.mode === "default") meta.createSpan({ text: judgement.contribution });
-    meta.createSpan({ cls: "qq-score", text: result.selection === "local" ? "Local match" : `Jev score ${judgement.score.toFixed(2)}` });
-    if (judgement.manuallyIncluded) meta.createSpan({ text: "Manually included" });
-    if (onInclude && (belowThreshold || judgement.manuallyIncluded)) {
-      const control = item.createEl("button", { text: judgement.manuallyIncluded ? "Undo inclusion" : "Include passage" });
-      component.registerDomEvent(control, "click", async () => {
-        if (!active || control.disabled) return;
-        control.disabled = true;
-        try { await onInclude(judgement, !judgement.manuallyIncluded); }
-        catch (error) { if (active) { item.createDiv({ cls: "qq-error", text: error instanceof Error ? error.message : String(error) }); control.disabled = false; } }
-      });
+  }
+
+  onunload(): void { this.closed = true; this.container.empty(); }
+
+  /** What the view is waiting for, or null. The passages under it do not move. */
+  progress(text: string | null): void {
+    if (this.closed || this.progressEl.textContent === (text ?? "") && this.progressEl.hidden === (text === null)) return;
+    this.holding(undefined, () => { this.progressEl.setText(text ?? ""); this.progressEl.hidden = text === null; });
+  }
+
+  saving(busy: boolean, status?: string, label = "Save passages"): void {
+    this.saveButton.setAttribute("aria-disabled", String(busy));
+    this.saveButton.setText(label);
+    if (status !== undefined) this.saveStatus.setText(status && ` ${status}`);
+  }
+
+  /** The passages shown are from before an update that failed, for this reason. Null when they are current. */
+  stale(reason: string | null): void {
+    this.holding(undefined, () => { this.staleText.setText(reason === null ? "" : `Not updated. ${reason} `); this.staleEl.hidden = reason === null; });
+  }
+
+  announce(text: string): void { this.liveEl.setText(text); }
+
+  /** Show a finished or partial result. Resolves once it is on screen; false when the view closed first. */
+  async show(content: PanelContent, touched?: string): Promise<boolean> {
+    const { review, shown, settled } = content, { result } = review;
+    const rows = await this.build(this.rows, result.status === "ready" ? shown : [], content, false);
+    const below = rows && await this.build(this.belowRows, this.belowPage(content), content, true);
+    if (!rows || !below) return false;
+    this.content = content;
+    this.holding(touched, () => {
+      this.toolsEl.hidden = !settled || !rows.length;
+      this.drawFacts(result, shown.length);
+      const rejected = result.belowThreshold?.length ?? 0;
+      this.belowEl.hidden = !rejected;
+      this.belowSummary.setText(`${rejected} ${rejected === 1 ? "passage" : "passages"} below minimum score`);
+      this.belowRows = this.place(this.belowList, this.belowRows, below);
+      this.belowMore.hidden = this.belowRows.length >= rejected;
+      this.drawNotices(content);
+      this.orderEl.hidden = !settled || !review.ordered;
+      this.rows = this.place(this.listEl, this.rows, rows);
+      this.drawUndo(settled ? content.undo : undefined);
+      this.drawRemoved(settled ? review.removed : []);
+    });
+    return true;
+  }
+
+  private belowPage({ review }: PanelContent): ShownPassage[] {
+    return (review.result.belowThreshold ?? []).slice(0, this.belowCount).map(judgement => ({ judgement, block: judgement.candidate, covers: [] }));
+  }
+
+  private async showBelow(count: number): Promise<void> {
+    if (this.busyBelow || !this.content) return;
+    this.busyBelow = true;
+    this.belowCount = count;
+    try { await this.show(this.content); } finally { this.busyBelow = false; }
+  }
+
+  /** Draw the passages that are new; keep the ones already drawn. Nothing on screen changes yet. */
+  private async build(existing: Row[], passages: ShownPassage[], content: PanelContent, below: boolean): Promise<Row[] | undefined> {
+    const known = new Map(existing.map(row => [row.key, row])), rows: Row[] = [];
+    const count = passages.length;
+    for (const [index, passage] of passages.entries()) {
+      const { judgement, block } = passage, narrow = block === judgement.candidate;
+      const ref = content.review.refs.get(judgement.candidate.id);
+      const key = ref ? refKey(ref) : judgement.candidate.id;
+      const newcomer = content.settled && content.review.ordered && judgement.place === undefined && !judgement.manuallyIncluded;
+      const signature = JSON.stringify([drawn(judgement.candidate), !below && narrow, content.spec.adjacent, judgement.candidate.path, judgement.candidate.headingPath, judgement.score, judgement.contribution,
+        judgement.manuallyIncluded, content.settled, newcomer, content.review.result.selection]);
+      let row = known.get(key);
+      if (row?.signature !== signature) {
+        row = await this.draw(key, signature, passage, content, below, newcomer);
+        if (this.closed) { row.owner.unload(); return undefined; }
+      }
+      row.refresh(judgement, index + 1, count);
+      rows.push(row);
     }
-    const content = item.createDiv({ cls: "qq-source-content" });
-    let markdownChild: Component | undefined;
-    let serial = 0;
+    return this.closed ? undefined : rows;
+  }
+
+  /** Put rows in order, moving as few as possible: a node that stays put keeps its focus and an unfinished tap. */
+  private place(list: HTMLElement, before: Row[], after: Row[]): Row[] {
+    const kept = new Set(after);
+    for (const row of before) if (!kept.has(row)) { this.removeChild(row.owner); row.el.remove(); }
+    let next = list.firstElementChild;
+    for (const row of after) {
+      if (row.el === next) next = next.nextElementSibling;
+      else list.insertBefore(row.el, next);
+    }
+    return after;
+  }
+
+  private async draw(key: string, signature: string, { judgement: first, block: drawnAs }: ShownPassage, { spec, review, settled }: PanelContent, below: boolean, newcomer: boolean): Promise<Row> {
+    const { app, actions } = this, local = review.result.selection === "local";
+    const owner = new Component(), el = createDiv({ cls: "qq-result", attr: { role: "listitem" } });
+    this.addChild(owner);
+    el.tabIndex = -1;
+    el.dataset.qqRow = key;
+    const meta = el.createDiv({ cls: "qq-result-meta" });
+    const ordinal = meta.createSpan({ cls: "qq-live" });
+    this.sourceLink(owner, meta, first.candidate.path, () => row.judgement.candidate.lineStart);
+    meta.createSpan({ cls: "qq-breadcrumb", text: first.candidate.headingPath.join(" › ") });
+    if (!local && spec.criteria.mode === "default") meta.createSpan({ text: first.contribution });
+    if (first.manuallyIncluded) meta.createSpan({ text: "Manually included" });
+    if (newcomer) meta.createSpan({ text: "New since you set the order" });
+    meta.createSpan({ cls: "qq-score", text: local ? "Local match" : `Jev score ${first.score.toFixed(2)}` });
+    const content = el.createDiv({ cls: "qq-source-content" });
+
+    let serial = 0, markdown: Component | undefined, current = "";
+    owner.register(() => { serial++; });
     const show = async (block: Block): Promise<void> => {
-      if (!active) return;
-      const version = ++serial;
-      if (markdownChild) component.removeChild(markdownChild);
-      const child = new Component();
-      markdownChild = child;
-      component.addChild(child);
-      const stage = createDiv();
-      stage.addClass("qq-source-content");
-      try {
-        await MarkdownRenderer.render(app, inertQueryBlocks(block.renderText ?? block.text), stage, block.path, child);
-      } catch {
-        if (active && version === serial) content.setText("Could not render this passage. Open its source note.");
+      const version = ++serial, child = new Component(), stage = createDiv({ cls: "qq-source-content" });
+      current = drawn(block);
+      if (markdown) owner.removeChild(markdown);
+      markdown = owner.addChild(child);
+      try { await MarkdownRenderer.render(app, inertQueryBlocks(displayText(block)), stage, block.path, child); }
+      catch {
+        if (version === serial) content.setText("Could not render this passage. Open its source note.");
         return;
       }
-      if (!active || version !== serial) return;
+      if (version !== serial) return;
       content.empty();
       content.appendChild(stage);
     };
-    component.register(() => { serial++; });
-    await show(initial);
-    if (!active) return;
-    if (expand) {
-      const button = item.createEl("button", { cls: "qq-expand", text: "Show nearby text" });
-      component.registerDomEvent(button, "click", () => {
-        if (!active) return;
-        adjacent = adjacent ? 0 : 1;
-        button.setText(adjacent ? "Hide nearby text" : "Show nearby text");
-        void show(adjacent ? expand(original, adjacent) : original);
-      });
+
+    const bar = el.createDiv({ cls: "qq-passage-actions" });
+    // The Selection may have drawn it with its own words only; see visibleSelection.
+    let nearby = below || drawnAs === first.candidate ? 0 : spec.adjacent ?? 0;
+    const shownBlock = () => nearby ? this.expand(row.judgement.candidate, nearby) : row.judgement.candidate;
+    const expandButton = this.button(owner, bar, "nearby", nearby ? "Hide nearby text" : "Show nearby text", () => {
+      nearby = nearby ? 0 : spec.adjacent || 1;
+      expandButton.setText(nearby ? "Hide nearby text" : "Show nearby text");
+      void show(shownBlock());
+    });
+    const arrows: Array<{ el: HTMLElement; name: string; blocked(position: number, count: number): boolean }> = [];
+    if (settled) {
+      if (below) this.button(owner, bar, "include", "Include passage", () => actions.include(row.judgement));
+      else {
+        if (first.manuallyIncluded) this.button(owner, bar, "undo", "Undo inclusion", () => actions.undoInclusion(row.judgement));
+        this.button(owner, bar, "remove", "Remove", () => actions.remove(key));
+        const pair = bar.createDiv({ cls: "qq-move" });
+        for (const [by, name, icon] of [[-1, "Move up", "arrow-up"], [1, "Move down", "arrow-down"]] as const) {
+          // Stays focusable at either end: a disabled button would drop the reader's focus on arrival.
+          const button = this.button(owner, pair, name, "", () => { if (button.getAttribute("aria-disabled") !== "true") actions.move(key, by); }, { key, by });
+          setIcon(button, icon);
+          arrows.push({ el: button, name, blocked: (position, count) => position === (by < 0 ? 1 : count) });
+        }
+      }
+    }
+
+    const row: Row = {
+      key, signature, el, owner, judgement: first,
+      refresh: (judgement, position, count) => {
+        row.judgement = judgement;
+        // Text, not aria-label: Obsidian turns that into a tooltip over the whole passage.
+        ordinal.setText(`Passage ${position} of ${count}: `);
+        for (const arrow of arrows) {
+          arrow.el.setAttribute("aria-label", `${arrow.name}, passage ${position} of ${count}`);
+          arrow.el.setAttribute("aria-disabled", String(arrow.blocked(position, count)));
+        }
+        const block = shownBlock();
+        if (current && drawn(block) !== current) void show(block);
+      },
+    };
+    await show(shownBlock());
+    return row;
+  }
+
+  private drawFacts({ stats: s, selection }: QueryResult, shown: number): void {
+    this.factsEl.empty();
+    this.detailsEl.hidden = !s;
+    if (!s) return;
+    const line = (text: string) => this.factsEl.createDiv({ cls: "qq-status", text });
+    this.detailsSummary.setText(`${shown} shown · ${selection === "local" ? `${s.shortlisted} local matches` : `${s.checked} checked by Jev`}`);
+    line(`Shortlisted ${s.shortlisted} passages from ${s.searchable} searchable blocks · ${s.overlapRemoved} overlaps removed${s.truncated ? ` · Window limit ${s.windowLimit} reached; more matches were available` : ""}.`);
+    line(selection === "local"
+      ? "Local matches · Jev minimum score does not apply."
+      : `${s.checked} checked · ${s.cached} cached · ${s.shared} shared · ${s.requested} sent in ${s.requests} requests · ${s.retries} retries · ${s.skipped} skipped · ${s.passed} meet minimum score ${s.threshold}.`);
+    if (s.requests) line(`Jev read ${s.inputTokens.toLocaleString()} input tokens · ${Math.round(s.requestMs / s.requests).toLocaleString()} ms average per request.`);
+    if (s.contextChars) line(`Explicit context: ${s.contextChars.toLocaleString()} / ${MAX_CONTEXT_CHARS.toLocaleString()} characters.`);
+    line("Nearby text is not saved.");
+  }
+
+  /** The Removed list can be a screen away, so what was removed and the way back also stay where it stood. */
+  private drawUndo(undo: PanelContent["undo"]): void {
+    this.undoEl?.remove(); this.undoEl = undefined;
+    if (this.undo) this.removeChild(this.undo);
+    this.undo = undefined;
+    if (!undo?.passage.block) return;
+    const el = this.undoEl = createDiv({ cls: "qq-undo" }), owner = this.undo = this.addChild(new Component());
+    el.dataset.qqUndo = undo.key;
+    el.createSpan({ cls: "qq-excerpt", text: `Removed: ${excerpt(undo.passage.block)}` });
+    this.button(owner, el, "put-back", "Put back", () => this.actions.putBack(undo.passage));
+    const before = undo.after === undefined ? undefined : this.rows.find(row => row.key === undo.after);
+    this.listEl.insertBefore(el, before ? before.el.nextSibling : this.listEl.firstChild);
+  }
+
+  private drawNotices({ review, shown, settled }: PanelContent): void {
+    const { result, missing, removed } = review, owner = this.notices = this.replace(this.notices);
+    this.noticesEl.empty();
+    if (result.warning) this.noticesEl.createDiv({ cls: "qq-warning", text: result.warning });
+    if (settled) for (const lost of missing) {
+      const warning = this.noticesEl.createDiv({ cls: "qq-warning", text: `${lost.message} ` });
+      warning.dataset.qqRow = `${lost.entry.path}\u0000${lost.entry.fingerprint}`;
+      this.button(owner, warning, "forget", "Remove inclusion", () => this.actions.forgetInclusion(lost));
+    }
+    if (result.status !== "ready") this.noticesEl.createDiv({ cls: result.status === "error" ? "qq-error" : "qq-status", text: result.error ?? NOTHING_FOUND });
+    else if (!shown.length && removed.length) this.noticesEl.createDiv({ cls: "qq-status", text: "You removed every passage. Put one back to save it." });
+  }
+
+  private drawRemoved(removed: RemovedPassage[]): void {
+    const owner = this.removed = this.replace(this.removed);
+    this.removedEl.hidden = !removed.length;
+    this.removedSummary.setText(`Removed (${removed.length})`);
+    this.removedList.empty();
+    for (const passage of removed) {
+      const el = this.removedList.createDiv({ cls: "qq-removed-passage", attr: { role: "listitem" } });
+      el.dataset.qqRow = refKey(passage.refs[0]);
+      const about = el.createDiv();
+      const { block, state } = passage;
+      if (block) this.sourceLink(owner, about, passage.path, () => block.lineStart); else about.createSpan({ text: passage.path });
+      if (block) about.createDiv({ cls: "qq-excerpt", text: excerpt(block) });
+      if (state === "dormant") about.createDiv({ cls: "qq-status", text: "Not among the matches now. It stays removed if it returns." });
+      if (state === "lapsed") about.createDiv({ cls: "qq-status", text: "This passage changed, moved or was deleted after you removed it. If it matches, it is shown again." });
+      this.button(owner, el, "put-back", state === "active" ? "Put back" : "Forget removal", () => this.actions.putBack(passage));
     }
   }
-}
 
-export function renderLoading(container: HTMLElement): void {
-  container.empty();
-  container.addClass("qq-view");
-  container.createDiv({ cls: "qq-status", text: "Finding passages…" });
+  private replace(old: Component | undefined): Component {
+    if (old) this.removeChild(old);
+    return this.addChild(new Component());
+  }
+
+  /**
+   * Change what is on screen without moving the reader. The passage they acted on, or have
+   * focus in, or see first, stays at the same height; focus stays on the same control, or goes
+   * to the same control of the passage that took its place.
+   */
+  private holding(touched: string | undefined, change: () => void): void {
+    const { container } = this, doc = container.ownerDocument;
+    const gone = (el: Element) => !el.isConnected || Boolean(el.closest("[hidden]"));
+    const active = doc.activeElement as HTMLElement | null;
+    const focused = active && active !== container && container.contains(active) ? active : undefined;
+    const focusedRow = focused?.closest<HTMLElement>("[data-qq-row]") ?? undefined;
+    const list = focusedRow?.parentElement ?? undefined, index = list && focusedRow ? this.rowsIn(list).indexOf(focusedRow) : -1;
+
+    const scroller = this.scroller(), frame = scroller?.getBoundingClientRect();
+    const seen = this.rowsIn(container).filter(el => !gone(el)).map(el => ({ el, key: el.dataset.qqRow, top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom }));
+    const inView = (row: { top: number; bottom: number }) => Boolean(frame && row.bottom > frame.top && row.top < frame.bottom);
+    let first = seen.findIndex(row => row.key === touched && inView(row));
+    if (first < 0) first = seen.findIndex(row => row.el === focusedRow && inView(row));
+    if (first < 0) first = seen.findIndex(inView);
+    const under = this.underPointer();
+    const anchor = seen[first], anchorList = anchor?.el.parentElement, slot = anchorList ? this.rowsIn(anchorList).indexOf(anchor.el) : -1;
+
+    change();
+
+    if (scroller && anchor) {
+      // Whatever took a vanished passage's slot takes its height too; past the end, the one above keeps its own.
+      const heir = !gone(anchor.el) ? undefined : this.undoEl?.dataset.qqUndo === anchor.key ? this.undoEl
+        : anchorList && !gone(anchorList) ? this.rowsIn(anchorList)[slot] : undefined;
+      const above = seen.slice(0, first).reverse().find(row => !gone(row.el));
+      const [el, top] = !gone(anchor.el) ? [anchor.el, anchor.top] : heir ? [heir, anchor.top] : above ? [above.el, above.top] : [];
+      if (el && top !== undefined) scroller.scrollTop += el.getBoundingClientRect().top - top;
+    }
+    const now = this.underPointer();
+    if (this.pointer && now && now !== under) this.arrival = { ...this.pointer, at: performance.now() };
+    if (!focused || doc.activeElement === focused && !gone(focused)) return;
+    const target = gone(focused) ? this.successor(focused.dataset.qqAction, focusedRow?.dataset.qqRow ?? touched, list, index) : focused;
+    target.focus({ preventScroll: true });
+    if (touched !== undefined) target.scrollIntoView({ block: "nearest" });
+  }
+
+  /** The name of the control the pointer rests on: a passage and an action, not an element. */
+  private underPointer(): string | undefined {
+    const { pointer, container } = this;
+    const control = pointer && container.ownerDocument.elementFromPoint?.(pointer.x, pointer.y)?.closest<HTMLElement>("[data-qq-action]");
+    return control && container.contains(control) ? `${control.closest<HTMLElement>("[data-qq-row], [data-qq-undo]")?.dataset.qqRow ?? ""}\u0000${control.dataset.qqAction}` : undefined;
+  }
+
+  private successor(action: string | undefined, key: string | undefined, list: HTMLElement | undefined, index: number): HTMLElement {
+    const control = (row: HTMLElement | undefined, name = action) => row && (row.querySelector<HTMLElement>(`[data-qq-action="${name}"]`) ?? row);
+    const rows = list && !list.closest("[hidden]") ? this.rowsIn(list) : [];
+    return control(rows.find(row => row.dataset.qqRow === key) ?? rows[Math.min(index, rows.length - 1)])
+      ?? control(this.rows.find(row => row.key === key)?.el, "remove") ?? control(this.rows[0]?.el, "remove") ?? control(this.rowsIn(this.removedList)[0], "put-back") ?? this.container;
+  }
+
+  private rowsIn(parent: HTMLElement): HTMLElement[] { return Array.from(parent.querySelectorAll<HTMLElement>("[data-qq-row]")); }
+
+  private scroller(): HTMLElement | undefined {
+    const view = this.container.ownerDocument.defaultView;
+    for (let el = this.container.parentElement; el && view; el = el.parentElement) if (/auto|scroll/.test(view.getComputedStyle(el).overflowY)) return el;
+    return undefined;
+  }
+
+  private sourceLink(owner: Component, parent: HTMLElement, path: string, line: () => number): void {
+    const link = parent.createEl("a", { text: path, href: "#" });
+    link.dataset.qqAction = "source";
+    owner.registerDomEvent(link, "click", event => {
+      event.preventDefault();
+      const file = this.app.vault.getAbstractFileByPath(path);
+      if (!(file instanceof TFile)) return;
+      void this.app.workspace.getLeaf(event.ctrlKey || event.metaKey).openFile(file, { eState: { line: Math.max(0, line() - 1) } });
+    });
+  }
+
+  /**
+   * One press acts on one passage. After an action, the next passage's control slides under a
+   * pointer that has not moved, and the second half of a double press would land on it. So a
+   * control does not take a press just after it arrived under a still pointer. Arrows go
+   * further: where the page has no room to hold the passage under the pointer, pressing the
+   * same spot again still moves the passage the reader is moving.
+   */
+  private button(owner: Component, parent: HTMLElement, action: string, text: string, press: () => void, move?: { key: string; by: -1 | 1 }): HTMLElement {
+    const button = parent.createEl("button", { text, attr: { type: "button" } });
+    button.dataset.qqAction = action;
+    owner.registerDomEvent(button, "click", event => {
+      const { clientX: x, clientY: y, detail } = event;
+      if (!detail) { press(); return; } // From the keyboard or a screen reader: no pointer to be still.
+      const { moving } = this;
+      if (move && moving?.by === move.by && near(moving, x, y, MOVING_MS)) {
+        this.moving = { ...moving, at: performance.now() };
+        this.actions.move(moving.key, move.by);
+        return;
+      }
+      if (near(this.arrival, x, y, ARRIVAL_MS)) return;
+      this.moving = move && { x, y, at: performance.now(), ...move };
+      press();
+    });
+    return button;
+  }
 }

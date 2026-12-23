@@ -2,29 +2,32 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 
-class Element {
-  constructor() { this.children = []; this.text = ''; this.isConnected = true; this.classes = new Set(); }
-  empty() { this.children = []; this.text = ''; }
-  addClass(...names) { names.forEach(n => this.classes.add(n)); }
-  removeClass(...names) { names.forEach(n => this.classes.delete(n)); }
-  createEl(tag, options = {}) { const child = new Element(); child.tag = tag; child.text = options.text || ''; if(options.cls) child.addClass(options.cls); this.children.push(child); return child; }
-  createDiv(options = {}) { return this.createEl('div', typeof options === 'string' ? {cls:options} : options); }
-  createSpan(options) { return this.createEl('span', options); }
-  setText(text) { this.text = text; }
-  setAttribute() {}
-  addEventListener() {}
-  prepend(child) { this.children.unshift(child); }
-  set textContent(text) { this.text = text; }
-  appendChild(child) { this.children.push(child); return child; }
-  remove() { this.isConnected = false; }
-  closest() { return null; }
-  querySelector() { return null; }
-  querySelectorAll() { return []; }
-  get textContent() { return this.text + this.children.map(c => c.textContent).join(' '); }
-}
+const { JSDOM } = require('jsdom');
+
+const { window: page } = new JSDOM('<!doctype html><body></body>');
+// Obsidian's additions to the DOM that the bundle uses.
+const make = (tag, options = {}) => {
+  const el = page.document.createElement(tag);
+  if (options.text) el.textContent = options.text;
+  if (options.cls) el.className = options.cls;
+  if (options.href) el.setAttribute('href', options.href);
+  for (const [name, value] of Object.entries(options.attr || {})) el.setAttribute(name, value);
+  return el;
+};
+Object.assign(page.HTMLElement.prototype, {
+  createEl(tag, options) { return this.appendChild(make(tag, options)); },
+  createDiv(options) { return this.appendChild(make('div', options)); },
+  createSpan(options) { return this.appendChild(make('span', options)); },
+  empty() { this.replaceChildren(); },
+  setText(text) { this.textContent = text; },
+  addClass(...names) { this.classList.add(...names); },
+  removeClass(...names) { this.classList.remove(...names); },
+  scrollIntoView() {},
+});
+const mount = () => page.document.body.appendChild(make('div'));
 class Component {
   constructor() { this.children = []; this.cleanups = []; }
-  addChild(child) { this.children.push(child); child.onload?.(); return child; }
+  addChild(child) { this.children.push(child); child.load(); return child; }
   removeChild(child) { child.unload(); this.children = this.children.filter(c=>c!==child); }
   register(fn) { this.cleanups.push(fn); }
   registerDomEvent() {}
@@ -58,7 +61,7 @@ class Plugin extends Component {
 class MarkdownView {}
 const requests=[];
 let allowRequests=false;
-const obsidian={Modal:class{},Plugin,Component,MarkdownRenderChild,TFile,MarkdownView,PluginSettingTab:class{},Setting:class{},Notice:class{},normalizePath:p=>p.replace(/\\/g,'/'),MarkdownRenderer:{render:async(app,text,el)=>{el.createDiv({text});}},requestUrl:async(options)=>{
+const obsidian={Modal:class{},Plugin,Component,MarkdownRenderChild,TFile,MarkdownView,PluginSettingTab:class{},Setting:class{},Notice:class{},normalizePath:p=>p.replace(/\\/g,'/'),setIcon(){},MarkdownRenderer:{render:async(app,text,el)=>{el.createDiv({text});}},requestUrl:async(options)=>{
   assert.ok(allowRequests,'Unexpected network call without credentials');
   requests.push(options);
   const body=JSON.parse(options.body); const answers={};
@@ -66,12 +69,12 @@ const obsidian={Modal:class{},Plugin,Component,MarkdownRenderChild,TFile,Markdow
   return {status:200,json:{model:body.model,answers,usage:{input_tokens:20,output_tokens:0}},headers:{}};
 },parseYaml:()=>({})};
 const moduleObject={exports:{}};
-vm.runInNewContext(fs.readFileSync(process.argv[2],'utf8'),{module:moduleObject,exports:moduleObject.exports,require:(name)=>{assert.equal(name,'obsidian');return obsidian;},console,setTimeout,clearTimeout,setInterval,clearInterval,window:{setTimeout,clearTimeout,setInterval,clearInterval},createEl:()=>new Element(),createDiv:()=>new Element(),document:{createElement:()=>{throw new Error("Use Obsidian createEl helpers");}},URL,AbortController,TextEncoder,performance,crypto:require('node:crypto').webcrypto});
+vm.runInNewContext(fs.readFileSync(process.argv[2],'utf8'),{module:moduleObject,exports:moduleObject.exports,require:(name)=>{assert.equal(name,'obsidian');return obsidian;},console,setTimeout,clearTimeout,setInterval,clearInterval,window:{setTimeout,clearTimeout,setInterval,clearInterval},createEl:make,createDiv:options=>make('div',options),document:{createElement:()=>{throw new Error("Use Obsidian createEl helpers");}},URL,AbortController,TextEncoder,performance,crypto:require('node:crypto').webcrypto});
 (async()=>{
   const plugin=new moduleObject.exports.default();
   await plugin.onload();
   assert.equal(plugin.settings.candidateLimit,1000);
-  const el=new Element(); const children=[];
+  const el=mount(); const children=[];
   const ctx={sourcePath:query.path,docId:'smoke',addChild:c=>{children.push(c);c.load();},getSectionInfo:()=>({lineStart:0,lineEnd:0,text:contents.get(query.path)})};
   await plugin.processors['qualitative-query']('What defines a conflict?',el,ctx);
   await new Promise(r=>setTimeout(r,60));
@@ -95,7 +98,7 @@ vm.runInNewContext(fs.readFileSync(process.argv[2],'utf8'),{module:moduleObject,
   allowRequests=true;
   plugin.settings.apiKey='synthetic-smoke-key';
   plugin.rebuildClient();
-  const connectedEl=new Element();
+  const connectedEl=mount();
   await plugin.processors['qualitative-query']('What defines a conflict?',connectedEl,ctx);
   await new Promise(r=>setTimeout(r,100));
   assert.match(connectedEl.textContent,/incompatible goals/);

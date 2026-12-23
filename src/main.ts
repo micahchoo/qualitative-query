@@ -25,7 +25,11 @@ export default class QualitativeQueryPlugin extends Plugin {
   client: JevRanker | null = null;
   private batcher?: PassageBatcher;
   clientError = "";
-  indexError = "";
+  /** Why no question can be answered now. It ends by itself when the note is read or deleted. */
+  get indexError(): string {
+    const path = this.index.unreadable;
+    return path ? `Could not read ${path}. Check the note, then run Reindex vault.` : "";
+  }
   stopped = false;
   readonly views = new Set<QueryView>();
   readonly autoViews = new Map<string, QueryView>();
@@ -36,6 +40,8 @@ export default class QualitativeQueryPlugin extends Plugin {
   private retrieval!: LocalRetrieval;
   private corpusSource?: Block[];
   private corpus: Block[] = [];
+  /** The text each query note had when its choices were last written. */
+  private readonly choiceWrites = new Map<string, string>();
 
   async onload(): Promise<void> {
     await this.loadSettings();
@@ -88,7 +94,7 @@ export default class QualitativeQueryPlugin extends Plugin {
       this.autoViews.set(key, view);
     });
     this.registerEvent(this.app.vault.on("create", file => this.scheduleIndex(file)));
-    this.registerEvent(this.app.vault.on("modify", file => this.scheduleIndex(file)));
+    this.registerEvent(this.app.vault.on("modify", file => this.modified(file)));
     this.registerEvent(this.app.vault.on("delete", file => {
       this.invalidateViews();
       this.index.remove(file.path);
@@ -169,6 +175,29 @@ export default class QualitativeQueryPlugin extends Plugin {
     this.invalidateViews(); this.scheduleQueries();
   }
 
+  /**
+   * A choice changes no question and no source, so writing one must not run every open question
+   * again: that would cancel Jev requests under way and pay for them twice. Only a note outside
+   * the searched folders qualifies; elsewhere the write is a source edit like any other.
+   */
+  async writeChoices(file: TFile, update: (text: string) => string, from: QueryView): Promise<void> {
+    const known = await this.app.vault.cachedRead(file);
+    await this.app.vault.process(file, text => {
+      const next = update(text);
+      // Text that Obsidian has not told us about yet may hold a new question; let its event through.
+      if (text === known && this.index.excludes(file.path)) this.choiceWrites.set(file.path, next);
+      return next;
+    });
+    for (const view of this.views) if (view !== from && view.path === file.path) void view.choicesChanged();
+  }
+
+  private modified(file: TAbstractFile): void {
+    const written = this.choiceWrites.get(file.path);
+    if (written === undefined || !(file instanceof TFile)) { this.scheduleIndex(file); return; }
+    const other = () => { this.choiceWrites.delete(file.path); this.scheduleIndex(file); };
+    void this.app.vault.cachedRead(file).then(text => { if (text !== written) other(); }, other);
+  }
+
   private exclusions(): string[] {
     return [...this.settings.excludedFolders.split(",").map(value => value.trim()).filter(Boolean), this.app.vault.configDir, this.settings.queryFolder, BAKED_FOLDER];
   }
@@ -186,9 +215,8 @@ export default class QualitativeQueryPlugin extends Plugin {
   private async scan(): Promise<void> {
     if (this.stopped) return;
     this.invalidateViews();
-    this.indexError = "";
     try { await this.index.initialScan(); }
-    catch { this.indexError = "Some vault files could not be indexed. Run Reindex vault after checking file access."; }
+    catch (error) { console.warn("Qualitative Query: a note could not be read", error); }
     if (!this.stopped) this.scheduleQueries();
   }
 
@@ -202,7 +230,7 @@ export default class QualitativeQueryPlugin extends Plugin {
     window.clearTimeout(this.fileTimers.get(path));
     const timer = window.setTimeout(() => {
       this.fileTimers.delete(path);
-      void this.index.indexFile(file).catch(() => { this.indexError = `Could not index ${path}. Run Reindex vault.`; }).finally(() => this.scheduleQueries());
+      void this.index.indexFile(file).catch(error => { console.warn("Qualitative Query: a note could not be read", error); }).finally(() => this.scheduleQueries());
     }, 250);
     this.fileTimers.set(path, timer);
   }
@@ -219,7 +247,7 @@ export default class QualitativeQueryPlugin extends Plugin {
     this.stopped = true;
     window.clearTimeout(this.refreshTimer);
     for (const timer of this.fileTimers.values()) window.clearTimeout(timer);
-    this.fileTimers.clear();
+    this.fileTimers.clear(); this.choiceWrites.clear();
     this.engine?.dispose();
     this.batcher?.dispose(); this.batcher = undefined;
     this.retrieval?.dispose();

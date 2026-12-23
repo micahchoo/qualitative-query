@@ -103,11 +103,12 @@ function dedupeRanges<T extends Block>(blocks: T[]): T[] {
   return selected.sort((a, b) => a.path.localeCompare(b.path) || a.lineStart - b.lineStart || a.id.localeCompare(b.id));
 }
 
-function dedupeCandidates(candidates: Candidate[]): Candidate[] {
+/** Of overlapping passages one is judged. One the reader placed wins, or a new neighbour could take it from them. */
+function dedupeCandidates(candidates: Candidate[], placed: ReadonlySet<string>): Candidate[] {
   const selected: Candidate[] = [];
   const ranges = new Map<string, Candidate[]>();
   // Score first so a broad ancestor cannot hide a better focused child.
-  const ranked = [...candidates].sort((a, b) => (b.retrievalScore ?? b.lexicalScore) - (a.retrievalScore ?? a.lexicalScore) || span(a) - span(b) || a.id.localeCompare(b.id));
+  const ranked = [...candidates].sort((a, b) => Number(placed.has(b.id)) - Number(placed.has(a.id)) || (b.retrievalScore ?? b.lexicalScore) - (a.retrievalScore ?? a.lexicalScore) || span(a) - span(b) || a.id.localeCompare(b.id));
   for (const candidate of ranked) {
     const file = ranges.get(candidate.path) ?? [];
     let low = 0, high = file.length;
@@ -149,17 +150,17 @@ export class QueryEngine {
 
   dispose(): void { this.disposed = true; this.invalidate(); this.cache.clear(); this.inFlight.clear(); }
 
-  async run(spec: QuerySpec, candidateLimit: number, limit: number, threshold: number, onProgress?: (completed: number, total: number) => void, onPartial?: (result: QueryResult) => void, signal?: AbortSignal): Promise<QueryResult> {
+  async run(spec: QuerySpec, candidateLimit: number, limit: number, threshold: number, onProgress?: (completed: number, total: number) => void, onPartial?: (result: QueryResult) => void, signal?: AbortSignal, placed: ReadonlySet<string> = new Set()): Promise<QueryResult> {
     const controller = new AbortController();
     const abort = () => controller.abort();
     signal?.addEventListener("abort", abort, { once: true });
     if (signal?.aborted) abort();
     this.runs.add(controller);
-    try { return await this.runOwned(spec, candidateLimit, limit, threshold, onProgress, onPartial, controller.signal); }
+    try { return await this.runOwned(spec, candidateLimit, limit, threshold, onProgress, onPartial, controller.signal, placed); }
     finally { controller.abort(); this.runs.delete(controller); signal?.removeEventListener("abort", abort); }
   }
 
-  private async runOwned(spec: QuerySpec, candidateLimit: number, limit: number, threshold: number, onProgress: ((completed: number, total: number) => void) | undefined, onPartial: ((result: QueryResult) => void) | undefined, signal: AbortSignal): Promise<QueryResult> {
+  private async runOwned(spec: QuerySpec, candidateLimit: number, limit: number, threshold: number, onProgress: ((completed: number, total: number) => void) | undefined, onPartial: ((result: QueryResult) => void) | undefined, signal: AbortSignal, placed: ReadonlySet<string>): Promise<QueryResult> {
     checkSignal(signal);
     if (this.disposed) return { status: "error", candidates: [], judgements: [], error: "The query engine is unavailable." };
     const generation = this.generation;
@@ -170,7 +171,7 @@ export class QueryEngine {
     this.assertCurrent(generation, signal);
     if (context.length > MAX_CONTEXT_CHARS) return { status: "error", candidates: [], judgements: [], error: `Selected context is ${context.length.toLocaleString()} characters; the limit is ${MAX_CONTEXT_CHARS.toLocaleString()}. Choose specific blocks or sections, or remove context notes.` };
     const retrieval = await this.retrieve(spec.question, corpus, Math.min(MAX_CANDIDATES, Math.max(1, candidateLimit)), signal);
-    const candidates = dedupeCandidates(retrieval.candidates);
+    const candidates = dedupeCandidates(retrieval.candidates, placed);
     const stats: QueryStats = { searchable: corpus.length, shortlisted: retrieval.candidates.length,
       overlapRemoved: retrieval.candidates.length - candidates.length, windowLimit: Math.min(MAX_CANDIDATES, Math.max(1, candidateLimit)),
       truncated: retrieval.truncated ?? false, checked: 0, cached: 0, shared: 0, requested: 0,
@@ -179,11 +180,12 @@ export class QueryEngine {
     const warning = (message?: string) => [retrieval.warning, message].filter(Boolean).join(" ") || undefined;
     this.assertCurrent(generation, signal);
     if (!candidates.length) return { status: "empty", candidates, judgements: [], stats, selection: this.client ? "jev" : "local", warning: warning() };
+    const within = (ranked: Judgement[]) => ({ judgements: ranked.slice(0, spec.limit ?? limit), beyondLimit: ranked.slice(spec.limit ?? limit) });
     if (!this.client) {
       const ranked = [...candidates].sort((a, b) => (b.retrievalScore ?? b.lexicalScore) - (a.retrievalScore ?? a.lexicalScore) || a.id.localeCompare(b.id));
       return { status: "ready", selection: "local", candidates, stats,
         warning: warning("Local matches. Add a Jev API key in settings to select and order passages by how well they answer your question."),
-        judgements: ranked.slice(0, spec.limit ?? limit).map(candidate => ({ candidate, score: candidate.retrievalScore ?? candidate.lexicalScore, contribution: "other", scores: {} })),
+        ...within(ranked.map((candidate): Judgement => ({ candidate, score: candidate.retrievalScore ?? candidate.lexicalScore, contribution: "other", scores: {} }))),
       };
     }
 
@@ -195,9 +197,9 @@ export class QueryEngine {
     stats.skipped = skipped.length;
     const judgeable = candidates.filter((candidate) => displayText(candidate).length <= MAX_PASSAGE_CHARS);
     const order: Record<Contribution, number> = { definition: 0, condition: 1, distinction: 2, other: 3 };
-    const selection = () => [...judgements].sort((a, b) => spec.criteria.mode === "default"
+    const selection = () => within([...judgements].sort((a, b) => spec.criteria.mode === "default"
       ? order[a.contribution] - order[b.contribution] || b.score - a.score || a.candidate.id.localeCompare(b.candidate.id)
-      : b.score - a.score || a.candidate.id.localeCompare(b.candidate.id)).slice(0, spec.limit ?? limit);
+      : b.score - a.score || a.candidate.id.localeCompare(b.candidate.id)));
     let completed = 0;
     onProgress?.(completed, judgeable.length);
     const keys = judgeable.map(candidate => this.scoreKey(spec, candidate, context));
@@ -220,7 +222,7 @@ export class QueryEngine {
     const publish = () => {
       if (Date.now() - lastPartial >= 250 || completed === judgeable.length) {
         lastPartial = Date.now();
-        onPartial?.({ status: "ready", selection: "jev", candidates, judgements: selection(), belowThreshold: rejected(), stats: { ...stats }, warning: warning("Still checking passages. Results may change.") });
+        onPartial?.({ status: "ready", selection: "jev", candidates, ...selection(), belowThreshold: rejected(), stats: { ...stats }, warning: warning("Still checking passages. Results may change.") });
       }
     };
     const pending = judgeable.filter(candidate => {
@@ -251,7 +253,7 @@ export class QueryEngine {
       result.warning = warning(result.warning);
       return result;
     }
-    const result: WarningResult = { status: "ready", selection: "jev", candidates, judgements: selection(), belowThreshold: rejected(), stats: { ...stats } };
+    const result: WarningResult = { status: "ready", selection: "jev", candidates, ...selection(), belowThreshold: rejected(), stats: { ...stats } };
     if (skipped.length) result.warning = `${skipped.length} passage${skipped.length === 1 ? " was" : "s were"} skipped because they exceed the model input limit.`;
     result.warning = warning(result.warning);
     return result;

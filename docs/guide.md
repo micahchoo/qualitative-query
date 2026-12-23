@@ -86,7 +86,7 @@ They belong to the question, rubric, and explicit context links; changing these 
 Threshold and result-limit changes retain your choices. Identical queries in the same note share choices.
 A passage can stay included even when it falls outside the retrieval window; its last recorded score is retained.
 Changed, missing, renamed, or ambiguous sources are flagged for review, with **Remove inclusion** available.
-Overlapping selections must be resolved before saving.
+If two passages overlap, remove one of them before you save.
 
 Local matches do not use the Jev threshold.
 
@@ -98,16 +98,47 @@ Partial results can change while scoring continues. Save passages becomes availa
 Expansion uses source structure and does not make another model call.
 Source links open the original note at the passage.
 
+## Remove and reorder passages
+
+Select **Remove** to take a passage out of the selection. A line in its place names it and has **Put back**.
+The **Removed** list below the passages keeps every removed passage, also with **Put back**. Removing a passage leaves fewer passages: the next match does not move up.
+
+Select the arrows to move a passage up or down. With a keyboard, Tab to an arrow and press Enter.
+The passage stays in place on the screen where the page has room to scroll, so you can press the same arrow again.
+At the top or bottom of a page it can move on the screen. A second press on the same spot moves the same passage, or does nothing.
+A double-click on **Remove** takes one passage.
+**Use automatic order** returns to the order by score.
+
+You can do this with Jev scores and with local matches. Scores do not change.
+Your choices are kept in a hidden comment in the query note, for the same question, rubric, and context.
+You can continue while results update. The passages stay on the screen until the new results are complete.
+If an update fails, they stay, marked **Not updated**, with the reason and **Try again**.
+
+The plugin changes only its own comments in the note. If the note ends inside a code block that is not closed, it refuses the choice and writes nothing. Close the block, then choose again.
+
+| What happens | Result |
+| --- | --- |
+| A new passage matches after you set an order | It goes last, with the label **New since you set the order**. It does not push out or hide a passage you placed. If its nearby text would repeat a placed passage, it starts with its own words only. |
+| You edit a removed passage | The new text is shown again if it matches. The **Removed** list tells you that the removal no longer applies. |
+| You edit a passage in your order | It keeps its place, if it is the only edited passage from that note. Otherwise it goes last. |
+| You rename a note, or move a passage to another note | A removal or a place follows the text, if exactly one shown passage has that text. |
+| A removed passage stops matching | It stays in the **Removed** list, and stays removed if it matches again. |
+| A note contains the same passage twice | Only the copy you removed is removed. If the number of copies changes, all are shown again. |
+| You remove a passage that covers a shorter one | The shorter passage is shown in its place. Remove it too if you do not want it. |
+| **Show nearby text** includes a removed passage | You can still read it there. It is not saved. |
+
+Passages dropped as overlaps before scoring are not brought back by a removal.
+
 ## Connect the passages
 
-Select **Save passages** after scoring completes. The saved note holds the passages shown: a passage hidden because a wider one already covers it is not saved, and a passage you included by hand always is. The saved note holds the passages shown: a passage hidden because a wider one already covers it is not saved, and a passage you included by hand always is. The saved note holds the passages shown: a passage hidden because a wider one already covers it is not saved, and a passage you included by hand always is.
+Select **Save passages** after scoring completes. The saved note holds the passages shown, in the order shown. A passage hidden because a wider one covers it is not saved.
 The plugin writes a new note in `Baked queries` with the selected blocks in their current order.
 The query remains live. The saved selection does not change with later query results.
 
 Native embeds keep source text live and create backlinks to the selection note.
 Saving passages reuses existing block IDs and adds missing IDs to source Markdown.
 The plugin checks source ranges, then waits for Obsidian to index the exact IDs.
-A countdown shows the remaining wait before timeout. **Retry save** waits again using the IDs already written. The view keeps updating while a save waits; a change to the vault during the save is applied when the save ends. The view keeps updating while a save waits; a change to the vault during the save is applied when the save ends. The view keeps updating while a save waits; a change to the vault during the save is applied when the save ends.
+A countdown shows the remaining wait before timeout. **Retry save** waits again using the IDs already written. The view keeps updating while a save waits; a change to the vault during the save is applied when the save ends.
 Overlap errors name the source file and conflicting line ranges.
 The link back to the query uses its full path to avoid same-name ambiguity.
 
@@ -120,7 +151,7 @@ Saving again creates a new note. It does not overwrite your earlier selection.
 Changes to several source files cannot be atomic together.
 If a later file changes while saving passages, already-added IDs remain and are safe to keep.
 
-Read the passages before saving them. The plugin supports manual inclusion and undo, but has no general exclude or reorder interface yet.
+Read the passages before you save them.
 Use the [review pipeline](PIPELINE.md) for an auditable manual review.
 
 ## Cache and refresh

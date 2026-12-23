@@ -47,6 +47,12 @@ export interface Candidate extends Block {
 
 export interface Judgement {
   manuallyIncluded?: boolean;
+  /** The reader took this passage out of the Selection. */
+  removed?: boolean;
+  /** Position in the reader's own order. Absent when they set none, or when this passage came later. */
+  place?: number;
+  /** It had its place while a wider passage covered it, so the reader never chose to see it there. */
+  under?: boolean;
   candidate: Candidate;
   score: number;
   contribution: Contribution;
@@ -89,6 +95,8 @@ export interface QueryResult {
   status: "ready" | "needs-key" | "error" | "empty";
   judgements: Judgement[];
   belowThreshold?: Judgement[];
+  /** Matches the result limit left out, best first. A passage the reader placed is taken back from here. */
+  beyondLimit?: Judgement[];
   stats?: QueryStats;
   candidates: Candidate[];
   error?: string;

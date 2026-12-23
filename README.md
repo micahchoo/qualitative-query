@@ -6,7 +6,8 @@ Qualitative Query finds answers in your existing notes. It shows original passag
 
 1. **Ask.** Save a question. Local search finds possible matches, and Jev checks which passages answer it.
 2. **Read.** Open each source or show nearby text. Results update as your notes change.
-3. **Connect.** Select **Save passages** to create a note with source-linked passages. Backlinks connect the source notes to your selection.
+3. **Choose.** Remove a passage that does not belong. Move the others into the order you want.
+4. **Connect.** Select **Save passages** to create a note with source-linked passages. Backlinks connect the source notes to your selection.
 
 ## See it work
 
@@ -48,13 +49,16 @@ adjacent: 0
 
 ## Connect the passages
 
-After scoring finishes, select **Save passages**. The plugin creates a new note in `Baked queries`.
+After scoring finishes, **Remove** takes a passage out of the selection. The arrows move a passage up or down.
+A removed passage goes to the **Removed** list, where **Put back** returns it. The question remembers both choices.
+
+Select **Save passages** to save what is shown, in the order shown. The plugin creates a new note in `Baked queries`.
 
 Saving passages adds missing block IDs to source notes and waits for Obsidian to index them.
 It preserves existing IDs and never overwrites an earlier selection.
 Open a source note's Backlinks pane to return to the saved selection.
 
-The score is a selection aid, not proof of relevance. Read the passages before saving them.
+The score is a selection aid, not proof of relevance. Read the passages before you save them, and remove the ones that do not help.
 
 ## Settings
 
@@ -84,13 +88,14 @@ The plugin adds no telemetry. Its runtime reads vault files and stores scores in
 
 ## Installation and compatibility
 
-Requires **Obsidian 1.11.4 or newer**. Community-directory submission is pending; this is not yet advertised as listed.
+Requires **Obsidian 1.11.4 or newer**. It is listed in Obsidian's community plugin directory.
 
+In Obsidian, open **Settings → Community plugins → Browse**, search for **Qualitative Query**, then install and enable it.
 For manual installation, download `main.js`, `manifest.json`, and `styles.css` from a [release](https://github.com/micahchoo/qualitative-query/releases).
 Place them in `<vault-config>/plugins/qualitative-query/`, then reload Obsidian and enable the plugin.
 The configuration folder is usually `.obsidian`. For offline setup, a local `npm run release:package` build includes the embedding model in its ZIP. Published releases contain the three plugin install files.
 
-Desktop testing covers the main question and passage-saving flows. Mobile testing remains outstanding.
+Desktop testing covers the main question and passage-saving flows. Reading, removing, and moving passages are tested in phone emulation. They are not tested on a phone.
 
 ## More
 

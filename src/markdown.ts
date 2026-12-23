@@ -113,6 +113,28 @@ function listItems(lines: string[], start: number, end: number): ParsedListItem[
   });
 }
 
+/** This plugin's own record in a query note. It is no part of what the person wrote. */
+const choiceComment = /^<!-- qualitative-query-(?:inclusions|review): .* -->$/;
+
+/** The fenced parts of a note, as text offsets, and whether the last one is never closed. */
+export function fencedSpans(source: string): { spans: Array<[number, number]>; open: boolean } {
+  const spans: Array<[number, number]> = [];
+  let fence: { start: number; marker: string; length: number } | undefined, at = 0;
+  for (const raw of source.split("\n")) {
+    const line = raw.replace(/\r$/, ""), next = at + raw.length + 1;
+    if (fence) {
+      if (isFenceClose(line, fence.marker, fence.length)) { spans.push([fence.start, next]); fence = undefined; }
+    } else {
+      const start = fencePattern.exec(line);
+      // Backticks after a backtick fence make it inline code.
+      if (start && !(start[2][0] === "`" && start[3].includes("`"))) fence = { start: at, marker: start[2][0], length: start[2].length };
+    }
+    at = next;
+  }
+  if (fence) spans.push([fence.start, source.length + 1]);
+  return { spans, open: Boolean(fence) };
+}
+
 /** Parse markdown into deterministic structural units. Never modifies the source file. */
 export function parseMarkdown(path: string, source: string): Block[] {
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
@@ -152,7 +174,7 @@ export function parseMarkdown(path: string, source: string): Block[] {
 
   while (line < lines.length) {
     const value = lines[line];
-    if (!value.trim()) {
+    if (!value.trim() || choiceComment.test(value)) {
       flushParagraph(line - 1);
       line++;
       continue;

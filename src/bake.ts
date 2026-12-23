@@ -16,7 +16,7 @@ export function planBlockIds(source: string, blocks: Block[], makeId = () => `qq
     if (ids.has(block.id)) continue;
     if (block.kind === "heading" || block.kind === "yaml") throw new Error("Headings and frontmatter cannot be saved as passage embeds. Use passage results instead.");
     const overlap = ranges.find(b=>b.lineStart<=block.lineEnd && block.lineStart<=b.lineEnd);
-    if (overlap) throw new Error(`Overlapping passages in ${block.path}: lines ${overlap.lineStart}–${overlap.lineEnd} and ${block.lineStart}–${block.lineEnd}. Refresh the question or adjust the selection before saving.`);
+    if (overlap) throw new Error(`Overlapping passages in ${block.path}: lines ${overlap.lineStart}–${overlap.lineEnd} and ${block.lineStart}–${block.lineEnd}. Remove one of them, then save again.`);
     ranges.push(block);
     const start = block.lineStart - 1, end = block.lineEnd - 1;
     if (start < 0 || end >= lines.length || lines.slice(start,end+1).join("\n") !== block.text.replace(/\r\n/g,"\n")) {

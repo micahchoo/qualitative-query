@@ -112,7 +112,7 @@ git push origin 0.3.8
 ```
 
 Keep README claims aligned with the version people can install.
-The current docs state that community-directory submission is pending.
+The README states that the plugin is listed in the community directory.
 
 ## 6. Check the release workflow
 

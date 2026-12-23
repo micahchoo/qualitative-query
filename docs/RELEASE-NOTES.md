@@ -1,3 +1,17 @@
+# 0.4.0
+
+- Remove a passage, or reorder them, before you save. **Remove** takes a passage out; **Put back** appears in its place, and in the **Removed** list. Arrows move a passage up or down, by click, touch, or keyboard. The saved note holds what is left, in your order.
+- The question remembers your choices in its note, beside passages you included by hand. This works with Jev scores and with local matches. Scores do not change.
+- A new match goes last after you set an order. It does not push out a passage you placed. **Use automatic order** returns to the order by score.
+- Several quick actions are all kept. Before, a second **Include passage** was lost if the first was still being written.
+- Results stay on the screen while they update. Before, each update emptied the view, and you lost your place, your keyboard focus, and open nearby text. If an update fails, the last results stay, marked **Not updated**, with the reason and **Try again**.
+- Your choices change only the plugin's own comments in the note. Put everything back, use the automatic order, and the note is as it was. If the note ends inside a code block that is not closed, the choice is refused and nothing is written.
+- Fixed: when a note was deleted while the plugin read it, every question could show an error until you reindexed. A note that is there and cannot be read is still named, and the error ends when the note is read or deleted.
+- On a phone, result counts are folded under one line, so the first passage starts higher.
+- In the questions folder, a choice sends nothing to Jev. Before, each one ran every open question again. With one note open in two panes, this can still happen now and then; it uses saved scores.
+
+Choices from earlier versions still load. Earlier versions ignore removals and order, and keep them in the note. Touch is tested in phone emulation, not on a phone.
+
 # 0.3.15
 
 - Save exactly the passages shown. When nearby text is shown, a passage that an earlier widened passage already covers is not drawn; it was still written into the saved note. Rendering and **Save passages** now read one Selection. A passage you included by hand is always shown and always saved.

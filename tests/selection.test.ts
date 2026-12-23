@@ -28,4 +28,16 @@ describe("the Selection", () => {
     const shown = visibleSelection([judge(blocks[0]), judge(other)], 1, wholeNote);
     expect(shown).toHaveLength(2);
   });
+  it("a match newer than the order never hides a placed passage, and does not repeat it", () => {
+    const [placed, fresh] = blocks, wide = (candidate: Block): Block => ({ ...candidate, lineStart: 1, lineEnd: 3 });
+    const shown = visibleSelection([judge(fresh), judge(placed, { place: 0 })], 1, wide);
+    expect(shown.map(passage => [passage.judgement.candidate.id, passage.block.lineStart, passage.block.lineEnd])).toEqual([[placed.id, 1, 3], [fresh.id, 3, 3]]);
+  });
+  it("a placed passage covered by another placed one keeps its row, with its own words", () => {
+    const shown = visibleSelection([judge(blocks[0], { place: 1 }), judge(blocks[1], { place: 0 })], 1, wholeNote);
+    expect(shown.map(passage => [passage.judgement.candidate.id, passage.block.lineEnd])).toEqual([[blocks[1].id, 3], [blocks[0].id, 5]]);
+  });
+  it("a passage that was hidden when the order was set stays hidden", () => {
+    expect(visibleSelection([judge(blocks[0], { place: 0 }), judge(blocks[1], { place: 1, under: true })], 1, wholeNote)).toHaveLength(1);
+  });
 });

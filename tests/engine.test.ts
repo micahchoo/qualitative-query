@@ -313,3 +313,12 @@ it("keeps the original context overlap/span/tie behavior across disjoint ranges"
   await engine.run({ ...spec, criteria: { mode: "generic" }, contextPaths: ["context.md"] }, 10, 10, 0.5);
   expect(rank.mock.calls[0][3]).toBe("parent\n\nnext");
 });
+
+it("judges the overlapping passage the reader placed", async () => {
+  const blocks = parseMarkdown("list.md", "- parent about solitude and solitude\n  - child solitude");
+  const client = { rank: vi.fn(async () => ({ answers: { relevant: { noul: .9 } } })) };
+  const child = blocks[1].id, asked = { question: "solitude", folder: "", contextPaths: [], criteria: { mode: "generic" as const } };
+  const run = (placed: string[]) => makeEngine(client as never, () => blocks).run(asked, 10, 5, .5, undefined, undefined, undefined, new Set(placed));
+  const other = blocks.find(block => block.id !== child)!.id;
+  for (const id of [child, other]) expect((await run([id])).judgements.map(value => value.candidate.id)).toEqual([id]);
+});

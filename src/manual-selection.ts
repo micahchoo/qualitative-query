@@ -1,58 +1,322 @@
+import { fencedSpans } from "./markdown";
+import { byPlace, type ShownPassage } from "./selection";
 import type { Block, Judgement, QueryResult, QuerySpec } from "./types";
 
-interface Inclusion { path: string; fingerprint: string; score: number; contribution: Judgement["contribution"]; scores: Record<string, number> }
-interface SelectionRecord { key: string; entries: Inclusion[] }
-const marker = /^<!-- qualitative-query-inclusions: (.*?) -->$/gm;
+/**
+ * What a reader decided about a question's passages, kept in hidden comments in the query note.
+ *
+ * Two comments, not one: 0.3.15 and older rewrite the inclusions comment and drop a record
+ * with no inclusions in it, so removals stored there would be lost when a note syncs to a
+ * device that has not updated.
+ *
+ * Everything else in the note is the person's. A comment is added after their last byte and
+ * changed where it stands; when the last choice is undone, their bytes are what they were.
+ */
 
+interface Inclusion { path: string; fingerprint: string; score: number; contribution: Judgement["contribution"]; scores: Record<string, number> }
+/**
+ * A passage named by its words, not its line. `nth` and `of` are present only when the note
+ * repeats those words: this is copy `nth` of `of`, counted from 0.
+ */
+export interface PassageRef { path: string; fingerprint: string; nth?: number; of?: number; /** In an order only: see `Judgement.under`. */ under?: boolean }
+export interface Choices { included: Inclusion[]; removed: PassageRef[]; order: PassageRef[] }
+
+export type ChoiceEdit =
+  | { kind: "include"; entry: Inclusion; clears: PassageRef[] }
+  | { kind: "undo-include"; entry: Pick<Inclusion, "path" | "fingerprint"> }
+  | { kind: "remove"; passage: PassageRef }
+  | { kind: "put-back"; passages: PassageRef[] }
+  /** `order` is the whole arrangement; `superseded` are stored places it replaces under another name. */
+  | { kind: "order"; order: PassageRef[]; superseded: PassageRef[] }
+  | { kind: "automatic-order" };
+
+const INCLUSIONS = "qualitative-query-inclusions", REVIEW = "qualitative-query-review";
+const marker = /^<!-- (qualitative-query-(?:inclusions|review)): (.*?) -->$/gm;
+
+const words = (block: Block): string =>
+  block.text.replace(/\r\n/g, "\n").replace(/[ \t]+\^[A-Za-z0-9-]+[ \t]*$/gm, "").replace(/^\^[A-Za-z0-9-]+[ \t]*$/gm, "").trim();
+
+/** Blocks are replaced, never edited, when their note changes, so a hash lives as long as its block. */
+const hashes = new WeakMap<Block, Promise<string>>();
 /** Ignore native IDs added by Save passages, but never silently match changed prose. */
-async function fingerprint(block: Block): Promise<string> {
-  const text = block.text.replace(/\r\n/g, "\n").replace(/[ \t]+\^[A-Za-z0-9-]+[ \t]*$/gm, "").replace(/^\^[A-Za-z0-9-]+[ \t]*$/gm, "").trim();
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+function fingerprint(block: Block): Promise<string> {
+  let hash = hashes.get(block);
+  if (!hash) {
+    hash = crypto.subtle.digest("SHA-256", new TextEncoder().encode(words(block)))
+      .then(digest => Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join(""));
+    hashes.set(block, hash);
+  }
+  return hash;
 }
-function key(spec: QuerySpec): string {
+/** Enough of the hash to tell passages of one note apart; the comment sits in the reader's note. */
+const short = (hash: string): string => hash.slice(0, 16);
+
+/** Choices belong to the question, its rubric and its context. Changing any of them starts afresh. */
+export function questionKey(spec: QuerySpec): string {
   return JSON.stringify([spec.question, spec.criteria, spec.contextPaths]);
 }
-function records(text: string): SelectionRecord[] {
-  return [...text.matchAll(marker)].map(match => {
-    try {
-      const value: unknown = JSON.parse(decodeURIComponent(match[1]));
-      if (!value || typeof value !== "object" || !("key" in value) || typeof value.key !== "string" || !("entries" in value) || !Array.isArray(value.entries)) throw new Error();
-      for (const entry of value.entries as unknown[]) {
-        if (!entry || typeof entry !== "object" || !("path" in entry) || typeof entry.path !== "string" || !("fingerprint" in entry) || typeof entry.fingerprint !== "string" || !("score" in entry) || typeof entry.score !== "number" || !Number.isFinite(entry.score) || !("contribution" in entry) || !["definition", "condition", "distinction", "other"].includes(String(entry.contribution)) || !("scores" in entry) || !entry.scores || typeof entry.scores !== "object" || Object.values(entry.scores).some(score => typeof score !== "number" || !Number.isFinite(score))) throw new Error();
-      }
-      return value as SelectionRecord;
-    } catch { throw new Error("Saved manual selections could not be read. Check the qualitative-query-inclusions comment in this query note."); }
+export const refKey = (ref: PassageRef): string => `${ref.path}\u0000${ref.fingerprint}\u0000${ref.nth ?? 0}`;
+const without = (refs: PassageRef[], gone: PassageRef[]): PassageRef[] => {
+  const keys = new Set(gone.map(refKey));
+  return refs.filter(ref => !keys.has(refKey(ref)));
+};
+
+type Stored = Record<string, unknown>;
+const isObject = (value: unknown): value is Stored => Boolean(value) && typeof value === "object";
+const isCount = (value: unknown): boolean => value === undefined || (Number.isInteger(value) && (value as number) >= 0);
+const isRef = (value: unknown): value is PassageRef => isObject(value) && typeof value.path === "string" && typeof value.fingerprint === "string" && isCount(value.nth) && isCount(value.of) && (value.under === undefined || typeof value.under === "boolean");
+const isInclusion = (value: unknown): value is Inclusion => isObject(value) && typeof value.path === "string" && typeof value.fingerprint === "string"
+  && typeof value.score === "number" && Number.isFinite(value.score) && ["definition", "condition", "distinction", "other"].includes(String(value.contribution))
+  && isObject(value.scores) && Object.values(value.scores).every(score => typeof score === "number" && Number.isFinite(score));
+const isList = <T>(value: unknown, item: (entry: unknown) => entry is T): value is T[] => Array.isArray(value) && value.every(item);
+
+interface Comment { start: number; end: number; name: string; value: Stored & { key: string } }
+/** The plugin's comments in a note. One quoted in a code block is the person's text. */
+function comments(text: string): Comment[] {
+  const { spans } = fencedSpans(text);
+  return [...text.matchAll(marker)].filter(({ index }) => !spans.some(([start, end]) => index >= start && index < end)).map(match => {
+    const [whole, name, data] = match;
+    let value: unknown;
+    try { value = JSON.parse(decodeURIComponent(data)); } catch { value = undefined; }
+    const valid = isObject(value) && typeof value.key === "string"
+      && (name === INCLUSIONS ? isList(value.entries, isInclusion) : isList(value.removed, isRef) && isList(value.order, isRef));
+    if (!valid) throw new Error(`Saved manual selections could not be read. Check the ${name} comment in this query note.`);
+    return { start: match.index, end: match.index + whole.length, name, value: value as Comment["value"] };
   });
 }
+
+function records(found: Comment[]): Map<string, Choices> {
+  const all = new Map<string, Choices>();
+  for (const { name, value } of found) {
+    const choices = all.get(value.key) ?? { included: [], removed: [], order: [] };
+    all.set(value.key, choices);
+    if (name === INCLUSIONS) choices.included = value.entries as Inclusion[];
+    else { choices.removed = value.removed as PassageRef[]; choices.order = value.order as PassageRef[]; }
+  }
+  return all;
+}
+
+/**
+ * Replace the plugin's comments and no other byte.
+ *
+ * `gap` in the first comment says that the two line breaks before it are ours. 0.3.15 trimmed
+ * the note instead and wrote one line break of its own there, so without `gap` one stays.
+ */
+function writeComments(text: string, found: Comment[], wanted: Array<{ name: string; value: Stored }>): string {
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const render = (gap: boolean) => wanted.map(({ name, value }, index) =>
+    `<!-- ${name}: ${encodeURIComponent(JSON.stringify(index || !gap ? value : { ...value, gap }))} -->`).join(eol);
+  if (!found.length) {
+    if (!wanted.length) return text;
+    if (fencedSpans(text).open) throw new Error("This note ends inside a code block that is not closed. Add its closing line, ``` or ~~~, then choose again. Nothing was changed.");
+    return text + eol + eol + render(true) + eol;
+  }
+  const [first, ...others] = found, gap = found.some(({ value }) => value.gap === true);
+  let after = text.slice(first.end);
+  for (const { start, end } of others.reverse()) after = after.slice(0, start - first.end) + after.slice(end - first.end).replace(/^\r?\n/, "");
+  const before = text.slice(0, first.start);
+  if (wanted.length) return before + render(gap) + after;
+  const last = /^(?:\r?\n)?$/.test(after);
+  if (gap) return before.replace(/(?:\r?\n){1,2}$/, "") + (last ? "" : after);
+  return last ? before.replace(/\r?\n$/, "") : before + after.replace(/^\r?\n/, "");
+}
+
+export function readChoices(text: string, spec: QuerySpec): Choices {
+  return records(comments(text)).get(questionKey(spec)) ?? { included: [], removed: [], order: [] };
+}
+
+/** Applying the same edit twice gives the same choices, so an edit can be replayed over a fresher note. */
+export function editChoices(choices: Choices, edit: ChoiceEdit): Choices {
+  const { included, removed, order } = choices;
+  const others = (entry: Pick<Inclusion, "path" | "fingerprint">) => included.filter(value => value.path !== entry.path || value.fingerprint !== entry.fingerprint);
+  switch (edit.kind) {
+    case "include": return { included: [...others(edit.entry), edit.entry], removed: without(removed, edit.clears), order };
+    case "undo-include": return { included: others(edit.entry), removed, order };
+    case "remove": return { included, removed: [...without(removed, [edit.passage]), edit.passage], order };
+    case "put-back": return { included, removed: without(removed, edit.passages), order };
+    case "automatic-order": return { included, removed, order: [] };
+    case "order": {
+      // A passage that does not match today keeps its place: behind the one it stood behind.
+      const merged = [...edit.order], present = new Set(edit.order.map(refKey));
+      const kept = without(order, edit.superseded);
+      kept.forEach((ref, index) => {
+        if (present.has(refKey(ref))) return;
+        const before = index ? refKey(kept[index - 1]) : undefined;
+        merged.splice(before === undefined ? 0 : merged.findIndex(value => refKey(value) === before) + 1, 0, ref);
+      });
+      return { included, removed, order: merged };
+    }
+  }
+}
+
+/** The note with these edits made. Throws, before anything is written, when it has no safe place for them. */
+export function updateChoices(text: string, spec: QuerySpec, edits: readonly ChoiceEdit[]): string {
+  const found = comments(text), all = records(found), key = questionKey(spec);
+  all.set(key, edits.reduce(editChoices, all.get(key) ?? { included: [], removed: [], order: [] }));
+  return writeComments(text, found, [...all].flatMap(([key, { included, removed, order }]) => [
+    ...(included.length ? [{ name: INCLUSIONS, value: { key, entries: included } }] : []),
+    ...(removed.length || order.length ? [{ name: REVIEW, value: { key, removed, order } }] : []),
+  ]));
+}
+
+/** The passages an order names, where they are now. */
+export async function placedIds(choices: Choices, blocksFor: (path: string) => Block[]): Promise<Set<string>> {
+  const locate = locator(blocksFor), ids = new Set<string>();
+  for (const ref of choices.order) { const block = await locate.find(ref); if (block) ids.add(block.id); }
+  return ids;
+}
+
+/** Finds stored names in their notes, hashing each note once. */
+function locator(blocksFor: (path: string) => Block[]) {
+  const hashed = new Map<string, Promise<Array<{ block: Block; hash: string }>>>();
+  const inNote = (path: string) => {
+    let blocks = hashed.get(path);
+    if (!blocks) hashed.set(path, blocks = Promise.all(blocksFor(path).map(async block => ({ block, hash: await fingerprint(block) }))));
+    return blocks;
+  };
+  /** Where a stored name points now. Undefined when its note no longer holds those words the same number of times. */
+  const find = async (ref: PassageRef): Promise<Block | undefined> => {
+    const matches = (await inNote(ref.path)).filter(value => short(value.hash) === ref.fingerprint);
+    return matches.length === (ref.of ?? 1) ? matches[ref.nth ?? 0]?.block : undefined;
+  };
+  return { inNote, find };
+}
+
 export async function inclusionFor(judgement: Judgement): Promise<Inclusion> {
   return { path: judgement.candidate.path, fingerprint: await fingerprint(judgement.candidate), score: judgement.score, contribution: judgement.contribution, scores: judgement.scores };
 }
-export function updateInclusions(text: string, spec: QuerySpec, entry: Inclusion, include: boolean): string {
-  const all = records(text), queryKey = key(spec);
-  const record = all.find(record => record.key === queryKey) ?? { key: queryKey, entries: [] };
-  record.entries = record.entries.filter(value => value.path !== entry.path || value.fingerprint !== entry.fingerprint);
-  if (include) record.entries.push(entry);
-  const updated = [...all.filter(value => value.key !== queryKey), record].filter(value => value.entries.length);
-  const base = text.replace(marker, "").trimEnd();
-  return base + (updated.length ? "\n\n" + updated.map(value => `<!-- qualitative-query-inclusions: ${encodeURIComponent(JSON.stringify(value))} -->`).join("\n") : "") + "\n";
-}
+
 export interface MissingInclusion { entry: Inclusion; message: string }
-export async function applyInclusions(text: string, spec: QuerySpec, result: QueryResult, blocks: Block[]): Promise<{ result: QueryResult; missing: MissingInclusion[] }> {
-  const entries = records(text).find(record => record.key === key(spec))?.entries ?? [];
+/**
+ * `active`: a match the reader took out. `dormant`: the passage is still in its note, but does
+ * not match now. `lapsed`: those words are no longer there, or are there more often, so the
+ * removal holds nothing back.
+ */
+export interface RemovedPassage { refs: PassageRef[]; state: "active" | "dormant" | "lapsed"; path: string; block?: Block; judgement?: Judgement }
+/** The Selection's passages with the reader's choices marked on them, in rank order. */
+export interface Review {
+  result: QueryResult;
+  missing: MissingInclusion[];
+  removed: RemovedPassage[];
+  /** Each passage's lasting name, by block ID. */
+  refs: Map<string, PassageRef>;
+  ordered: boolean;
+  /** Stored places that found their passage under another name, or not at all. */
+  superseded: PassageRef[];
+}
+
+export async function applyChoices(choices: Choices, result: QueryResult, blocksFor: (path: string) => Block[]): Promise<Review> {
   const judgements = [...result.judgements], missing: MissingInclusion[] = [];
-  const paths = new Set(entries.map(entry => entry.path));
-  const indexed = await Promise.all(blocks.filter(block => paths.has(block.path)).map(async block => ({ block, fingerprint: await fingerprint(block) })));
-  const selected = new Set<string>();
-  for (const entry of entries) {
-    const matches = indexed.filter(value => value.block.path === entry.path && value.fingerprint === entry.fingerprint);
+  const { inNote, find: locate } = locator(blocksFor);
+  const places = new Map<string, number>(), unfound: Array<{ ref: PassageRef; place: number }> = [];
+  for (const [place, ref] of choices.order.entries()) {
+    const block = await locate(ref);
+    if (block) places.set(block.id, place); else unfound.push({ ref, place });
+  }
+  // New matches count against the limit only among themselves. Without this, a new note could
+  // push a passage the reader placed by hand out of what they are about to save.
+  let newcomers = judgements.filter(({ candidate }) => !places.has(candidate.id)).length;
+  for (const judgement of places.size ? result.beyondLimit ?? [] : []) {
+    if (newcomers && places.has(judgement.candidate.id)) { judgements.push(judgement); newcomers--; }
+  }
+
+  const included = new Set<string>();
+  for (const entry of choices.included) {
+    const matches = (await inNote(entry.path)).filter(value => value.hash === entry.fingerprint);
     if (matches.length !== 1) { missing.push({ entry, message: `Manual inclusion unavailable: ${entry.path}. Its passage changed, disappeared, or has duplicate matches.` }); continue; }
     const block = matches[0].block;
-    selected.add(block.id);
+    included.add(block.id);
     const existing = judgements.findIndex(value => value.candidate.id === block.id);
-    const current = judgements[existing] ?? result.belowThreshold?.find(value => value.candidate.id === block.id);
-    const value: Judgement = { ...(current ?? entry), candidate: { ...block, lexicalScore: 0 }, manuallyIncluded: true };
+    const { score, contribution, scores } = judgements[existing] ?? [...result.belowThreshold ?? [], ...result.beyondLimit ?? []].find(value => value.candidate.id === block.id) ?? entry;
+    const value: Judgement = { score, contribution, scores, candidate: { ...block, lexicalScore: 0 }, manuallyIncluded: true };
     if (existing >= 0) judgements[existing] = value; else judgements.push(value);
   }
-  return { result: { ...result, judgements, belowThreshold: result.belowThreshold?.filter(value => !selected.has(value.candidate.id)), status: judgements.length && result.status === "empty" ? "ready" : result.status }, missing };
+
+  const refs = await passageRefs(judgements.map(({ candidate }) => candidate), blocksFor);
+  /** The same words, gone from their old note, in exactly one passage of another: the note was renamed or the passage moved. */
+  const followed = async (ref: PassageRef): Promise<Judgement | undefined> => {
+    if ((await inNote(ref.path)).some(value => short(value.hash) === ref.fingerprint)) return undefined;
+    const same = judgements.filter(({ candidate }) => refs.get(candidate.id)!.fingerprint === ref.fingerprint);
+    return same.length === 1 ? same[0] : undefined;
+  };
+
+  const byId = new Map(judgements.map(judgement => [judgement.candidate.id, judgement]));
+  const removed: RemovedPassage[] = [], out = new Map<string, RemovedPassage>();
+  for (const ref of choices.removed) {
+    const block = await locate(ref);
+    const judgement = block ? byId.get(block.id) : await followed(ref);
+    if (!judgement) { removed.push({ refs: [ref], state: block ? "dormant" : "lapsed", path: ref.path, block }); continue; }
+    const known = out.get(judgement.candidate.id);
+    if (known) { known.refs.push(ref); continue; }
+    const entry: RemovedPassage = { refs: [ref], state: "active", path: judgement.candidate.path, block: judgement.candidate, judgement };
+    out.set(judgement.candidate.id, entry); removed.push(entry);
+  }
+
+  const lost: typeof unfound = [];
+  for (const { ref, place } of unfound) {
+    const moved = await followed(ref);
+    if (moved && !places.has(moved.candidate.id)) places.set(moved.candidate.id, place); else lost.push({ ref, place });
+  }
+  // A place is not worth losing to a corrected typo. One place without its passage and one passage
+  // without a place, in the same note, are taken as the same passage. A wrong guess only misplaces it.
+  for (const path of new Set(lost.map(({ ref }) => ref.path))) {
+    const empty = lost.filter(({ ref }) => ref.path === path);
+    const unplaced = judgements.filter(({ candidate }) => candidate.path === path && !places.has(candidate.id));
+    if (empty.length === 1 && unplaced.length === 1) places.set(unplaced[0].candidate.id, empty[0].place);
+  }
+
+  return {
+    result: {
+      ...result,
+      judgements: judgements.map(judgement => {
+        const place = places.get(judgement.candidate.id);
+        return { ...judgement, removed: out.has(judgement.candidate.id) || undefined, place, under: (place !== undefined && choices.order[place].under) || undefined };
+      }),
+      belowThreshold: result.belowThreshold?.filter(value => !included.has(value.candidate.id)),
+      status: judgements.length && result.status === "empty" ? "ready" : result.status,
+    },
+    missing, removed, refs, ordered: choices.order.length > 0, superseded: unfound.map(({ ref }) => ref),
+  };
+}
+
+/** The lasting names of some passages, by block ID. Each note is read once, however many of its passages are named. */
+export async function passageRefs(passages: readonly Block[], blocksFor: (path: string) => Block[]): Promise<Map<string, PassageRef>> {
+  const notes = new Map<string, Map<string, string[]>>(), refs = new Map<string, PassageRef>();
+  for (const block of passages) {
+    let copies = notes.get(block.path);
+    if (!copies) {
+      notes.set(block.path, copies = new Map<string, string[]>());
+      for (const value of blocksFor(block.path)) {
+        const text = words(value), ids = copies.get(text);
+        if (ids) ids.push(value.id); else copies.set(text, [value.id]);
+      }
+    }
+    const same = copies.get(words(block)) ?? [], nth = same.indexOf(block.id);
+    refs.set(block.id, { path: block.path, fingerprint: short(await fingerprint(block)), ...(same.length > 1 && nth >= 0 ? { nth, of: same.length } : {}) });
+  }
+  return refs;
+}
+
+/**
+ * The whole arrangement after one shown passage moves by `by` positions. Undefined at either end.
+ *
+ * Passages the reader cannot see keep a place too: a covered one stays behind the passage that
+ * covers it, so removing the wide passage reveals the narrow one where it stood; a removed one
+ * stays behind the passage it followed, so it can be put back there.
+ */
+export function moveEdit(review: Review, shown: readonly ShownPassage[], from: number, by: number): ChoiceEdit | undefined {
+  const to = from + by;
+  if (from < 0 || to < 0 || to >= shown.length) return undefined;
+  const lead: Judgement[] = [], behind = new Map<string, Judgement[]>(shown.map(passage => [passage.judgement.candidate.id, [...passage.covers]]));
+  let last: string | undefined;
+  for (const judgement of [...review.result.judgements].sort(byPlace)) {
+    if (behind.has(judgement.candidate.id)) last = judgement.candidate.id;
+    else if (judgement.removed) (last === undefined ? lead : behind.get(last)!).push(judgement);
+  }
+  const visible = shown.map(passage => passage.judgement);
+  visible.splice(to, 0, ...visible.splice(from, 1));
+  const name = (judgement: Judgement, under?: boolean) => ({ ...review.refs.get(judgement.candidate.id)!, ...(under ? { under } : {}) });
+  const order = [...lead.map(judgement => name(judgement, judgement.under)), ...visible.flatMap(judgement =>
+    [name(judgement), ...behind.get(judgement.candidate.id)!.map(hidden => name(hidden, hidden.removed ? hidden.under : true))])];
+  return { kind: "order", order, superseded: review.superseded };
 }

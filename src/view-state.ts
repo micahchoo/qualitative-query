@@ -4,9 +4,10 @@ export interface RunToken { readonly current: () => boolean }
 /**
  * What a Question view is doing, and what a change means while it does it.
  *
- * Three things happen to a view: a run (parse, retrieve, judge, render), a save (writing a
- * note — an inclusion, or the baked selection), and a change to the vault or the note. The
- * rules between them are the whole content of this module:
+ * Three things happen to a view: a run (parse, retrieve, judge, render), a save (writing the
+ * baked selection), and a change to the vault or the note. The rules between them are the
+ * whole content of this module. The reader's choices are not here: they touch no source and
+ * no question, so they wait for neither a run nor a save.
  *
  * - A change while running makes the run stale: abort it, refresh.
  * - A change while saving is deferred: the write must finish untouched, because it edits
