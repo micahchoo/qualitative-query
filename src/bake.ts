@@ -4,8 +4,10 @@ import { TFile, type App } from "obsidian";
 import type { Block, QueryResult, QuerySpec } from "./types";
 
 export const BAKED_FOLDER = "Baked queries";
+/** 0.4.0 wrote its IDs with dashes. Without them, `textsBefore` can tell which IDs its scores never saw. */
+const newId = (): string => `qq-${crypto.randomUUID().replaceAll("-", "")}`;
 /** Validate every range before editing. Edits are applied bottom-up to preserve offsets. */
-export function planBlockIds(source: string, blocks: Block[], makeId = () => `qq-${crypto.randomUUID()}`): { text: string; ids: Map<string, string> } {
+export function planBlockIds(source: string, blocks: Block[], makeId = newId): { text: string; ids: Map<string, string> } {
   const eol = source.includes("\r\n") ? "\r\n" : "\n";
   const lines = source.split(/\r?\n/);
   const ids = new Map<string, string>();
@@ -49,6 +51,16 @@ export class PendingSave extends Error {
   constructor(readonly retry: () => Promise<TFile>) { super("Obsidian is still indexing source links. Select Retry save to wait again."); }
 }
 
+/** The saved note outlives the question's view, so it says itself what Jev did not judge. */
+function notJudged({ stats, judgements }: QueryResult): { summary: string; mark: boolean } {
+  const missed = stats ? stats.unjudged + stats.skipped - stats.changed : 0, all = stats ? stats.unjudged + stats.skipped + stats.checked : 0;
+  const changed = judgements.filter(judgement => judgement.changed).length, since = changed ? `${changed} of the passages below changed after Jev read ${changed === 1 ? "it" : "them"}, and ${changed === 1 ? "is" : "are"} marked “Changed since Jev read it”.\n\n` : "";
+  if (!missed) return { summary: since, mark: false };
+  const local = judgements.filter(judgement => judgement.unjudged).length, mark = local > 0 && local < judgements.length;
+  const here = !local ? "None of those is below." : mark ? `${local} of them ${local === 1 ? "is" : "are"} below, marked “Not judged by Jev”.` : "The passages below are local matches.";
+  return { summary: `When this was saved, Jev had not judged ${missed} of the ${all} matches for this question. ${here}\n\n${since}`, mark };
+}
+
 export async function bakeNote(app: App, result: QueryResult, spec: QuerySpec, queryPath: string, options: IndexWaitOptions = {}): Promise<TFile> {
   if (!result.judgements.length) throw new Error("No passages to save. Open a question and wait for results.");
   const grouped = new Map<string, Block[]>();
@@ -70,13 +82,14 @@ export async function bakeNote(app: App, result: QueryResult, spec: QuerySpec, q
     try { await waitForBlockIds(app, plans.map(plan => ({ file: plan.file, ids: [...plan.ids.values()] })), options); }
     catch (error) { if (error instanceof IndexWaitTimeout) throw new PendingSave(finish); throw error; }
   const outputPath = `${BAKED_FOLDER}/note.md`;
-  const embeds = result.judgements.map(({candidate}) => {
+  const { summary, mark } = notJudged(result);
+  const embeds = result.judgements.map(({candidate, unjudged, changed}) => {
     const plan = plans.find(p=>p.file.path===candidate.path)!;
-    return "!" + app.fileManager.generateMarkdownLink(plan.file,outputPath,`#^${plan.ids.get(candidate.id)}`);
+    return (changed ? "Changed since Jev read it:\n\n" : mark && unjudged ? "Not judged by Jev:\n\n" : "") + "!" + app.fileManager.generateMarkdownLink(plan.file,outputPath,`#^${plan.ids.get(candidate.id)}`);
   });
   const query = app.vault.getAbstractFileByPath(queryPath);
   const origin = query instanceof TFile ? `[Saved question](${query.path.split("/").map(encodeURIComponent).join("/")})` : queryPath;
-  const text = `# ${spec.question.replace(/\r?\n/g," ")}\n\nFrom ${origin} · ${new Date().toISOString()}\n\nThese passages stay in this order. Their text updates when the source notes change.\n\n${embeds.join("\n\n")}\n`;
+  const text = `# ${spec.question.replace(/\r?\n/g," ")}\n\nFrom ${origin} · ${new Date().toISOString()}\n\nThese passages stay in this order. Their text updates when the source notes change.\n\n${summary}${embeds.join("\n\n")}\n`;
   return createUniqueNote(app,BAKED_FOLDER,spec.question,text);
   };
   return finish();

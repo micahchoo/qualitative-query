@@ -1,8 +1,10 @@
-import { readContextBlocks } from "./context";
-import { parseObject } from "./validation";
+import { Checks } from "./check";
+import { contextNow, readContextBlocks } from "./context";
+import { parseObject, record } from "./validation";
 declare const EMBEDDING_WORKER_SOURCE: string;
 import { QueryBuilder } from "./builder";
 import { BAKED_FOLDER } from "./bake";
+import { NoteTexts } from "./note-texts";
 import { Notice, Plugin, TFile, type MarkdownPostProcessorContext, type TAbstractFile } from "obsidian";
 import { EmbeddingIndex } from "./embeddings";
 import { downloadEmbeddings } from "./embedding-assets";
@@ -10,32 +12,36 @@ import { LocalRetrieval } from "./retrieval";
 import { ScoreCache } from "./score-cache";
 import { VaultIndex } from "./indexer";
 import { QUERY_FENCE } from "./query";
-import { JevClient, type JevRanker } from "./jev";
-import { PassageBatcher } from "./batch";
+import { JevClient } from "./jev";
 import { QueryEngine } from "./engine";
 import { QueryView } from "./query-view";
 import { DEFAULT_SETTINGS, SettingsTab, normalizeSettings, type Settings } from "./settings";
 import { scoreNamespace } from "./score-identity";
+import { withoutBlockIds } from "./markdown";
 import type { Block } from "./types";
 
 export default class QualitativeQueryPlugin extends Plugin {
   settings: Settings = { ...DEFAULT_SETTINGS };
   index!: VaultIndex;
   engine!: QueryEngine;
-  client: JevRanker | null = null;
-  private batcher?: PassageBatcher;
-  clientError = "";
-  /** Why no question can be answered now. It ends by itself when the note is read or deleted. */
-  get indexError(): string {
-    const path = this.index.unreadable;
-    return path ? `Could not read ${path}. Check the note, then run Reindex vault.` : "";
-  }
+  client: JevClient | null = null;
+  readonly texts = new NoteTexts(this.app);
+  readonly checks = new Checks({
+    asked: () => Promise.all([...this.views].map(view => view.asked())),
+    context: paths => contextNow(this.app, paths, this.texts),
+    note: async path => {
+      const file = this.index.excludes(path) ? null : this.app.vault.getAbstractFileByPath(path);
+      return file instanceof TFile ? this.texts.read(file) : undefined;
+    },
+    save: async (key, score) => { await this.scoreCache?.set(key, score); },
+  }, question => { for (const view of this.views) if (view.question === question) view.checkChanged(); });
   stopped = false;
   readonly views = new Set<QueryView>();
   readonly autoViews = new Map<string, QueryView>();
   private refreshTimer?: number;
   private fileTimers = new Map<string, number>();
-  private exclusionKey = "";
+  /** Settings are read and written one change at a time. */
+  private settingsTurn: Promise<void> = Promise.resolve();
   private scoreCache?: ScoreCache;
   private retrieval!: LocalRetrieval;
   private corpusSource?: Block[];
@@ -73,12 +79,11 @@ export default class QualitativeQueryPlugin extends Plugin {
         }
         this.scoreCache = new ScoreCache({ read: async () => await adapter.exists(cachePath) ? adapter.read(cachePath) : null },
           { databaseName: `qualitative-query-scores-v2-${identity}`, onError });
+        await this.forgetPermissions(identity);
       } catch (error) { onError(error); }
     }
     this.index = new VaultIndex(this.app.vault, () => this.exclusions());
-    this.exclusionKey = JSON.stringify(this.exclusions());
     this.rebuildClient();
-    void this.scan();
     for (const language of ["qualitative-query", "qq"]) {
       this.registerMarkdownCodeBlockProcessor(language, (source, el, ctx) => {
         if (el.closest(".qq-source-content")) { el.createEl("pre", { text: source }); return; }
@@ -93,8 +98,31 @@ export default class QualitativeQueryPlugin extends Plugin {
       const view = this.mount(el.createDiv({ cls: "qq-auto-view" }), ctx, undefined, key);
       this.autoViews.set(key, view);
     });
+    // Until the layout is ready, Obsidian has not listed the vault: a scan finds no notes, and every
+    // note then arrives as a new one. Open questions wait for the first scan.
+    this.app.workspace.onLayoutReady(() => this.start());
+    this.addSettingTab(new SettingsTab(this.app, this));
+    this.addCommand({ id: "reindex-vault", name: "Reindex vault", callback: () => void this.scan() });
+    this.addCommand({ id: "refresh-queries", name: "Refresh open questions", callback: () => this.scheduleQueries() });
+  }
+
+  /** Test builds of 0.5.0 stored what each question could send. Nothing reads that now, and nothing may. No published version made it. */
+  private async forgetPermissions(identity: string): Promise<void> {
+    const { adapter } = this.app.vault, path = `${this.pluginDirectory()}/send-limits-id.json`, ids: unknown[] = [identity];
+    if (await adapter.exists(path)) {
+      const named: Record<string, unknown> = await adapter.read(path).then(parseObject).catch(() => ({}));
+      ids.push(named.id, named.before);
+      await adapter.remove(path);
+    }
+    for (const id of ids) if (typeof id === "string") try { window.indexedDB.deleteDatabase(`qualitative-query-limits-v1-${id}`); } catch { /* No storage, so nothing was stored. */ }
+  }
+
+  private start(): void {
+    if (this.stopped) return;
+    // Listen first, so a change during the scan is not missed.
     this.registerEvent(this.app.vault.on("create", file => this.scheduleIndex(file)));
-    this.registerEvent(this.app.vault.on("modify", file => this.modified(file)));
+    this.registerEvent(this.app.vault.on("modify", file => { if (file instanceof TFile) void this.texts.saved(file); this.modified(file); }));
+    this.registerEvent(this.app.workspace.on("editor-change", (editor, { file }) => { if (file) this.texts.typed(file.path, editor.getValue()); this.checks.revision++; }));
     this.registerEvent(this.app.vault.on("delete", file => {
       this.invalidateViews();
       this.index.remove(file.path);
@@ -104,13 +132,16 @@ export default class QualitativeQueryPlugin extends Plugin {
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
       window.clearTimeout(this.fileTimers.get(oldPath));
       this.fileTimers.delete(oldPath);
-      this.index.remove(oldPath);
+      this.index.remove(oldPath, file.path);
       if (file instanceof TFile && file.extension !== "md") { this.invalidateViews(); this.scheduleQueries(); }
       else this.scheduleIndex(file);
     }));
-    this.addSettingTab(new SettingsTab(this.app, this));
-    this.addCommand({ id: "reindex-vault", name: "Reindex vault", callback: () => void this.scan() });
-    this.addCommand({ id: "refresh-queries", name: "Refresh open questions", callback: () => this.scheduleQueries() });
+    void this.index.initialScan();
+  }
+
+  async readAgain(): Promise<void> {
+    await this.index.retryUnreadable();
+    this.invalidateViews(); this.scheduleQueries();
   }
 
   private mount(el: HTMLElement, ctx: MarkdownPostProcessorContext, source?: string, autoKey?: string): QueryView {
@@ -124,31 +155,55 @@ export default class QualitativeQueryPlugin extends Plugin {
     this.settings.apiKey = this.app.secretStorage.getSecret("qualitative-query-api-key") ?? "";
   }
 
-  async saveSettings(): Promise<void> {
-    const { apiKey, ...stored } = this.settings;
-    this.app.secretStorage.setSecret("qualitative-query-api-key", apiKey);
-    await this.saveData(stored);
-    const exclusions = JSON.stringify(this.exclusions());
-    if (exclusions !== this.exclusionKey) {
-      this.exclusionKey = exclusions;
-      await this.scan();
-    } else this.scheduleQueries();
+  /**
+   * Change these settings and no others. Another device can have changed the rest since this one read them, and
+   * until 0.5.0 the next change here wrote the old values over them.
+   */
+  changeSettings(change: Partial<Settings>): Promise<void> {
+    const { apiKey, ...changed } = change;
+    if (apiKey !== undefined) this.app.secretStorage.setSecret("qualitative-query-api-key", apiKey);
+    // In force at once: a folder that is now skipped must not wait for the disk.
+    this.adoptSettings({ ...this.settings, ...change });
+    return this.inSettingsTurn(async () => {
+      if (!Object.keys(changed).length) return;
+      this.adoptSettings({ ...normalizeSettings({ ...await this.storedSettings(), ...changed }), apiKey: this.settings.apiKey });
+      const { apiKey: _secret, ...data } = this.settings;
+      await this.saveData(data);
+    });
   }
 
-  rebuildClient(): void {
+  /** Obsidian calls this when the settings file was changed by something else, such as a sync. */
+  onExternalSettingsChange(): Promise<void> {
+    return this.inSettingsTurn(async () => { this.adoptSettings({ ...normalizeSettings(await this.storedSettings()), apiKey: this.settings.apiKey }); });
+  }
+
+  private inSettingsTurn(work: () => Promise<void>): Promise<void> {
+    const turn = this.settingsTurn.then(work);
+    this.settingsTurn = turn.catch(() => undefined);
+    return turn;
+  }
+
+  /** A file that a sync has only half written cannot be read. What is known here stays then. */
+  private async storedSettings(): Promise<Record<string, unknown>> {
+    const stored: unknown = await this.loadData().catch(() => undefined);
+    return record(stored) ? stored : { ...this.settings };
+  }
+
+  private adoptSettings(next: Settings): void {
+    const before = this.settings;
+    this.settings = next; this.checks.revision++;
+    if (this.stopped || JSON.stringify(next) === JSON.stringify(before)) return;
+    if (next.apiKey !== before.apiKey || next.model !== before.model || next.passagesPerRequest !== before.passagesPerRequest) this.rebuildClient();
+    if (next.excludedFolders !== before.excludedFolders || next.queryFolder !== before.queryFolder) void this.scan();
+    else this.scheduleQueries();
+  }
+
+  private rebuildClient(): void {
+    const { apiKey, model, passagesPerRequest } = this.settings;
     this.invalidateViews();
-    this.engine?.dispose();
-    this.batcher?.dispose(); this.batcher = undefined;
-    this.clientError = "";
-    try {
-      if (!this.settings.apiKey.trim()) this.client = null;
-      else {
-        const client = new JevClient(this.settings.apiKey, this.settings.model);
-        this.client = this.settings.passagesPerRequest > 1 ? (this.batcher = new PassageBatcher(client, this.settings.passagesPerRequest)) : client;
-      }
-    } catch (error) { this.client = null; this.clientError = error instanceof Error ? error.message : String(error); }
-    const namespace = scoreNamespace(this.settings.model, this.client?.batchSize);
-    if (this.index) this.engine = new QueryEngine(this.client, () => this.searchableBlocks(), (question, blocks, limit, signal) => this.retrieval.search(question, blocks, limit, signal), path => readContextBlocks(this.app, path), namespace, this.scoreCache);
+    this.client = apiKey.trim() ? new JevClient(apiKey, model, passagesPerRequest) : null;
+    this.checks.use(this.client);
+    this.engine = new QueryEngine(this.client, () => this.searchableBlocks(), (question, blocks, limit, signal) => this.retrieval.search(question, blocks, limit, signal), path => readContextBlocks(this.app, path), scoreNamespace(model, this.client?.batchSize), this.scoreCache, this.checks);
     this.scheduleQueries();
   }
 
@@ -156,7 +211,7 @@ export default class QualitativeQueryPlugin extends Plugin {
     const source = this.index.blocks;
     if (source !== this.corpusSource) {
       this.corpusSource = source;
-      this.corpus = source.filter(block => !QUERY_FENCE.test(block.text));
+      this.corpus = source.filter(block => !QUERY_FENCE.test(block.text) && withoutBlockIds(block.text).trim());
     }
     return this.corpus;
   }
@@ -177,7 +232,7 @@ export default class QualitativeQueryPlugin extends Plugin {
 
   /**
    * A choice changes no question and no source, so writing one must not run every open question
-   * again: that would cancel Jev requests under way and pay for them twice. Only a note outside
+   * again. Only a note outside
    * the searched folders qualifies; elsewhere the write is a source edit like any other.
    */
   async writeChoices(file: TFile, update: (text: string) => string, from: QueryView): Promise<void> {
@@ -208,15 +263,14 @@ export default class QualitativeQueryPlugin extends Plugin {
   }
 
   private invalidateViews(): void {
-    this.engine?.invalidate();
+    this.checks.revision++;
     for (const view of this.views) view.invalidate();
   }
 
   private async scan(): Promise<void> {
     if (this.stopped) return;
     this.invalidateViews();
-    try { await this.index.initialScan(); }
-    catch (error) { console.warn("Qualitative Query: a note could not be read", error); }
+    await this.index.initialScan();
     if (!this.stopped) this.scheduleQueries();
   }
 
@@ -230,7 +284,7 @@ export default class QualitativeQueryPlugin extends Plugin {
     window.clearTimeout(this.fileTimers.get(path));
     const timer = window.setTimeout(() => {
       this.fileTimers.delete(path);
-      void this.index.indexFile(file).catch(error => { console.warn("Qualitative Query: a note could not be read", error); }).finally(() => this.scheduleQueries());
+      void this.index.indexFile(file).finally(() => this.scheduleQueries());
     }, 250);
     this.fileTimers.set(path, timer);
   }
@@ -248,8 +302,7 @@ export default class QualitativeQueryPlugin extends Plugin {
     window.clearTimeout(this.refreshTimer);
     for (const timer of this.fileTimers.values()) window.clearTimeout(timer);
     this.fileTimers.clear(); this.choiceWrites.clear();
-    this.engine?.dispose();
-    this.batcher?.dispose(); this.batcher = undefined;
+    this.checks.use(null);
     this.retrieval?.dispose();
     this.index?.dispose();
     this.corpusSource = undefined; this.corpus = [];

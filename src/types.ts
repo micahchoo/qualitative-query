@@ -31,6 +31,8 @@ export interface Block {
   headingPath: string[];
   parentId?: string;
   sectionId?: string;
+  /** What this passage said before it was edited, newest first, as far as it was seen. See `recognize`. */
+  before?: Block[];
 }
 
 export interface IndexedFile {
@@ -46,6 +48,10 @@ export interface Candidate extends Block {
 }
 
 export interface Judgement {
+  /** Jev has not judged this passage: it is shown on its local rank, and `score` is that rank. */
+  unjudged?: true;
+  /** The passage was edited after Jev read it. The score is that of the older text, and holds its place until a new check. */
+  changed?: true;
   manuallyIncluded?: boolean;
   /** The reader took this passage out of the Selection. */
   removed?: boolean;
@@ -78,17 +84,37 @@ export interface QueryStats {
   windowLimit: number;
   truncated: boolean;
   checked: number;
-  cached: number;
-  shared: number;
-  requested: number;
-  requests: number;
-  inputTokens: number;
-  requestMs: number;
-  retries: number;
+  /** Too long for Jev to judge. */
   skipped: number;
+  /** Shortlisted passages Jev has not judged as they are now. */
+  unjudged: number;
+  /** Those of the unjudged that Jev judged before they were edited. */
+  changed: number;
   passed: number;
   contextChars: number;
   threshold: number;
+}
+
+/** What Jev said about one passage. */
+export type Score = Pick<Judgement, "score" | "contribution" | "scores">;
+
+/** One passage of an offer: the exact text that Jev would read. */
+export interface OfferedPassage { /** The key its score is stored under. */ key: string; path: string; text: string; /** Jev refused it before, so it goes in a request of its own. */ alone?: true }
+
+/**
+ * Everything that one press of “Check” sends, as it was when the reader saw it. Nothing in it is ever changed or
+ * read again: a check sends from this, or does not send. Best local match first; a repeated text once.
+ */
+export interface Offer {
+  /** The question, in the form `questionKey` gives. */
+  question: string;
+  asked: Pick<QuerySpec, "question" | "criteria" | "contextPaths">;
+  context: string;
+  model: string;
+  batchSize: number;
+  passages: OfferedPassage[];
+  /** Saved scores could not be read, so some of these may have been judged before. */
+  scoresUnread?: boolean;
 }
 
 export interface QueryResult {
@@ -98,6 +124,10 @@ export interface QueryResult {
   /** Matches the result limit left out, best first. A passage the reader placed is taken back from here. */
   beyondLimit?: Judgement[];
   stats?: QueryStats;
+  /** What a press of “Check” would send. Absent without a key, and when nothing is left to send. */
+  offer?: Offer;
+  /** The same result with the answers that came since. Local: it searches nothing and sends nothing. */
+  update?: () => QueryResult;
   candidates: Candidate[];
   error?: string;
   warning?: string;

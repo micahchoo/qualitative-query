@@ -27,7 +27,7 @@ export class QueryBuilder extends Modal {
     const details=el.createEl("details");details.createEl("summary",{text:"Refine matches (optional)"});
     new Setting(details).setName("Include when").setDesc("What must a passage explain or show? Leave blank to use the default.").addTextArea(t=>t.onChange(v=>include=v));
     new Setting(details).setName("Exclude when").setDesc("What should be left out? Leave blank to use the default.").addTextArea(t=>t.onChange(v=>exclude=v));
-    el.createEl("p",{text:"Saves your question and finds up to 6 passages. Results update as your notes change. With a Jev key, scoring sends passages to TypeSafe."});
+    el.createEl("p",{text:"Saves your question and finds up to 6 passages. Results update as your notes change. With a Jev key, the question first shows how much text would go to TypeSafe, and you decide."});
     new Setting(el).addButton(b=>b.setButtonText("Save question and search").setCta().onClick(async()=>{
       b.setDisabled(true);
       try {

@@ -162,7 +162,7 @@ export function updateChoices(text: string, spec: QuerySpec, edits: readonly Cho
 /** The passages an order names, where they are now. */
 export async function placedIds(choices: Choices, blocksFor: (path: string) => Block[]): Promise<Set<string>> {
   const locate = locator(blocksFor), ids = new Set<string>();
-  for (const ref of choices.order) { const block = await locate.find(ref); if (block) ids.add(block.id); }
+  for (const ref of choices.order) { const found = await locate.findEdited(ref); if (found) ids.add(found.block.id); }
   return ids;
 }
 
@@ -179,7 +179,18 @@ function locator(blocksFor: (path: string) => Block[]) {
     const matches = (await inNote(ref.path)).filter(value => short(value.hash) === ref.fingerprint);
     return matches.length === (ref.of ?? 1) ? matches[ref.nth ?? 0]?.block : undefined;
   };
-  return { inNote, find };
+  /** The same, or the passage that said those words before it was edited. */
+  const findEdited = async (ref: PassageRef): Promise<{ block: Block; edited: boolean } | undefined> => {
+    const block = await find(ref);
+    if (block) return { block, edited: false };
+    const matches: Array<{ block: Block; edited: boolean }> = [];
+    for (const { block, hash } of await inNote(ref.path)) {
+      const now = short(hash) === ref.fingerprint, before = now ? [] : await Promise.all((block.before ?? []).map(fingerprint));
+      if (now || before.some(hash => short(hash) === ref.fingerprint)) matches.push({ block, edited: !now });
+    }
+    return matches.length === (ref.of ?? 1) ? matches[ref.nth ?? 0] : undefined;
+  };
+  return { inNote, find, findEdited };
 }
 
 export async function inclusionFor(judgement: Judgement): Promise<Inclusion> {
@@ -201,17 +212,27 @@ export interface Review {
   /** Each passage's lasting name, by block ID. */
   refs: Map<string, PassageRef>;
   ordered: boolean;
+  /** The reader's whole order under the present names, when a passage in it was edited. The names in the note are older. */
+  order?: PassageRef[];
   /** Stored places that found their passage under another name, or not at all. */
   superseded: PassageRef[];
 }
 
-export async function applyChoices(choices: Choices, result: QueryResult, blocksFor: (path: string) => Block[]): Promise<Review> {
+export async function applyChoices(choices: Choices, result: QueryResult, blocksFor: (path: string) => Block[], unreadable: readonly string[] = []): Promise<Review> {
   const judgements = [...result.judgements], missing: MissingInclusion[] = [];
-  const { inNote, find: locate } = locator(blocksFor);
+  const { inNote, find: locate, findEdited } = locator(blocksFor);
   const places = new Map<string, number>(), unfound: Array<{ ref: PassageRef; place: number }> = [];
+  /** Places whose passage was edited since, with that passage. */
+  const renamed = new Map<PassageRef, Block>();
   for (const [place, ref] of choices.order.entries()) {
-    const block = await locate(ref);
-    if (block) places.set(block.id, place); else unfound.push({ ref, place });
+    const found = await findEdited(ref);
+    if (found && !places.has(found.block.id)) { places.set(found.block.id, place); if (found.edited) renamed.set(ref, found.block); } else unfound.push({ ref, place });
+  }
+  // Edited, and Obsidian started since. One lost place and one changed passage in a note are taken for each other.
+  for (const { ref, place } of [...unfound]) {
+    const changed = [...result.judgements, ...result.beyondLimit ?? []].filter(value => value.changed && value.candidate.path === ref.path && !places.has(value.candidate.id));
+    if (changed.length !== 1 || unfound.filter(other => other.ref.path === ref.path).length !== 1 || (await inNote(ref.path)).some(value => short(value.hash) === ref.fingerprint)) continue;
+    places.set(changed[0].candidate.id, place); unfound.splice(unfound.findIndex(other => other.ref === ref), 1); renamed.set(ref, changed[0].candidate);
   }
   // New matches count against the limit only among themselves. Without this, a new note could
   // push a passage the reader placed by hand out of what they are about to save.
@@ -227,19 +248,21 @@ export async function applyChoices(choices: Choices, result: QueryResult, blocks
     const block = matches[0].block;
     included.add(block.id);
     const existing = judgements.findIndex(value => value.candidate.id === block.id);
-    const { score, contribution, scores } = judgements[existing] ?? [...result.belowThreshold ?? [], ...result.beyondLimit ?? []].find(value => value.candidate.id === block.id) ?? entry;
-    const value: Judgement = { score, contribution, scores, candidate: { ...block, lexicalScore: 0 }, manuallyIncluded: true };
+    const { score, contribution, scores, unjudged, changed } = judgements[existing] ?? [...result.belowThreshold ?? [], ...result.beyondLimit ?? []].find(value => value.candidate.id === block.id) ?? { ...entry, unjudged: undefined, changed: undefined };
+    const value: Judgement = { score, contribution, scores, ...(unjudged ? { unjudged } : {}), ...(changed ? { changed } : {}), candidate: { ...block, lexicalScore: 0 }, manuallyIncluded: true };
     if (existing >= 0) judgements[existing] = value; else judgements.push(value);
   }
 
   const refs = await passageRefs(judgements.map(({ candidate }) => candidate), blocksFor);
   /** The same words, gone from their old note, in exactly one passage of another: the note was renamed or the passage moved. */
   const followed = async (ref: PassageRef): Promise<Judgement | undefined> => {
-    if ((await inNote(ref.path)).some(value => short(value.hash) === ref.fingerprint)) return undefined;
+    // A note that could not be read is no proof that its passage went elsewhere.
+    if (unreadable.includes(ref.path) || (await inNote(ref.path)).some(value => short(value.hash) === ref.fingerprint)) return undefined;
     const same = judgements.filter(({ candidate }) => refs.get(candidate.id)!.fingerprint === ref.fingerprint);
     return same.length === 1 ? same[0] : undefined;
   };
 
+  const newNames = await passageRefs([...renamed.values()], blocksFor);
   const byId = new Map(judgements.map(judgement => [judgement.candidate.id, judgement]));
   const removed: RemovedPassage[] = [], out = new Map<string, RemovedPassage>();
   for (const ref of choices.removed) {
@@ -275,7 +298,8 @@ export async function applyChoices(choices: Choices, result: QueryResult, blocks
       belowThreshold: result.belowThreshold?.filter(value => !included.has(value.candidate.id)),
       status: judgements.length && result.status === "empty" ? "ready" : result.status,
     },
-    missing, removed, refs, ordered: choices.order.length > 0, superseded: unfound.map(({ ref }) => ref),
+    missing, removed, refs, ordered: choices.order.length > 0, order: renamed.size ? choices.order.map(ref => { const block = renamed.get(ref); return block ? { ...newNames.get(block.id)!, ...(ref.under ? { under: true } : {}) } : ref; }) : undefined,
+    superseded: [...renamed.keys(), ...unfound.map(({ ref }) => ref)].filter(ref => !unreadable.includes(ref.path)),
   };
 }
 

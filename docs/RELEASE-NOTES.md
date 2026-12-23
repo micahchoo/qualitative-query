@@ -1,3 +1,23 @@
+# 0.5.0
+
+- **An open question no longer checks new and changed passages by itself.** They wait until you press **Check**. Before, opening a question or editing a note could send your text to Jev without your decision.
+- See what a question would send to Jev before it sends anything: how many passages, from how many notes, and how many characters, with the context notes and the rules. Local matches are shown at once. Read them, lower the number, or leave the offer: that sends nothing.
+- One press of **Check** sends what the offer says, once. If you change or delete a passage before its request is made, that passage is not sent, also when Obsidian has not saved your edit yet. If the question, a context note, the model, the key, or **Passages per request** changes, the check ends. What was not sent is offered again.
+- When Jev is busy, a request goes again, at most 2 more times and only while the check runs. The plugin repeats nothing after any other error. If Jev refuses a request, the question names its passages. The next check sends them last, each on its own, so that they do not stop the others. When a connection drops, the network can repeat a request by itself, and the plugin cannot see that.
+- **Stop** stays at the top of the question while a check runs. It ends the check. Requests already on their way to Jev, 6 at most, cannot be called back; their answers are used.
+- A passage that you edit after Jev read it keeps its score and its place, marked “changed since Jev read it”, until you check it again. This also holds for a place that you gave it. If you replace most of its words, or edit it while Obsidian is closed, it counts as a new passage. Before, the passage was read again at once, and an edited passage could lose the place you gave it.
+- Local matches that Jev did not judge stay in the list, marked, after the ones it chose. A saved selection says how many matches Jev had not judged, and marks the ones it contains.
+- Scores you already have are used as before, and their passages are not offered again. Saving passages no longer makes Jev read them again. Before, the block IDs that Save adds counted as a change.
+- Block IDs no longer count as words in local search. Because of this, some passages in the list can be different from 0.4.0 in notes that you saved passages from. In four test questions, up to 1 of 30, 3 of 12, 10 of 28, and 17 of 20 passages were different. The last question had few notes with its words.
+- When you edit a note during a check, answers to passages already sent are kept. Before, they were dropped and the passages were sent again.
+- When a check ends early, the question says why. An answer that takes more than 60 seconds ends the check, and is still used if it comes later. If six requests have no answer, no check can start, and the question says what to do.
+- Text settings count when you leave the field, press **Enter**, or close the settings. Before, each letter counted, and a half-typed model name could send passages.
+- Fixed: settings that arrived by sync, such as **Skip folders**, were ignored until a restart, and the next change in settings wrote the old values over them.
+- Fixed: when Obsidian started with a question open, it first showed “0 local matches”. It now waits until your notes are listed.
+- Fixed: one note that could not be read stopped every question. Questions now answer from the other notes, and a line names the note, with **Read again**.
+
+Choices and saved questions from earlier versions still load. Touch is tested in phone emulation, not on a phone.
+
 # 0.4.0
 
 - Remove a passage, or reorder them, before you save. **Remove** takes a passage out; **Put back** appears in its place, and in the **Removed** list. Arrows move a passage up or down, by click, touch, or keyboard. The saved note holds what is left, in your order.

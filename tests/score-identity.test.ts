@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ENDPOINT, bucketKey, scoreKey, scoreNamespace } from "../src/score-identity";
+import { ENDPOINT, scoreKey, scoreNamespace } from "../src/score-identity";
 import type { Candidate, QuerySpec } from "../src/types";
 
 const spec: QuerySpec = { question: "What defines conflict?", folder: "Queries", contextPaths: [], criteria: { mode: "generic" } };
@@ -24,11 +24,5 @@ describe("a score's identity", () => {
     const a = scoreKey("ns", { ...spec, criteria: { mode: "generic", true: "yes", false: "no" } }, candidate, "");
     const b = scoreKey("ns", { ...spec, criteria: { false: "no", true: "yes", mode: "generic" } }, candidate, "");
     expect(a).toBe(b);
-  });
-  it("batches only passages with the same question, criteria and context", () => {
-    const criteria = spec.criteria;
-    expect(bucketKey("q", criteria, "")).toBe(bucketKey("q", { ...criteria }, ""));
-    expect(bucketKey("q", criteria, "ctx")).not.toBe(bucketKey("q", criteria, ""));
-    expect(bucketKey("q", { mode: "default" }, "")).not.toBe(bucketKey("q", criteria, ""));
   });
 });

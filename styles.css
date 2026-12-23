@@ -1,7 +1,7 @@
 .qq-view { border: 1px solid var(--background-modifier-border); border-radius: 8px; padding: 0.8em 1em; margin: 0.8em 0; }
 .qq-view:focus, .qq-result:focus { outline: none; }
 .qq-view [hidden] { display: none; }
-.qq-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.qq-live { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; white-space: nowrap; }
 .qq-status { color: var(--text-muted); font-size: var(--font-ui-small); }
 .qq-view p.qq-status { margin: 0.4em 0; }
 .qq-error { color: var(--text-error); }
@@ -37,3 +37,14 @@
 .is-phone .qq-source-content p { margin-block: 0.35em; }
 /* Flat, so a short passage outweighs its controls. The height stays large enough to touch. */
 .is-phone .qq-passage-actions button { background: transparent; box-shadow: none; color: var(--text-muted); }
+.qq-progress { display: flex; gap: 0.75em; align-items: center; margin-bottom: 0.5em; }
+.qq-unreadable { margin-bottom: 0.5em; color: var(--text-warning); }
+.qq-send { margin-bottom: 0.75em; padding: 0.5em 0.75em; border-radius: 6px; background: var(--background-secondary); font-size: var(--font-ui-small); }
+.qq-send > summary { width: fit-content; font-weight: var(--font-semibold); }
+.qq-send p { margin: 0.5em 0; }
+.qq-send-note { color: var(--text-warning); }
+.qq-send-limit { display: block; }
+.qq-view .qq-send-limit input { width: 5.5em; margin-inline: 0.25em; background: var(--background-primary); border: 1px solid var(--background-modifier-border-hover); }
+.qq-send-actions { display: flex; flex-wrap: wrap; gap: 0.5em; margin: 0.5em 0; }
+.is-mobile .qq-send button, .is-mobile .qq-send-limit input { min-height: 44px; }
+.is-mobile .qq-send > summary { padding-block: 12px; margin-block: -0.4em; min-height: 44px; box-sizing: border-box; }

@@ -3,13 +3,16 @@ import { applyChoices, editChoices, inclusionFor, moveEdit, placedIds, questionK
 import { bakeNote, PendingSave } from "./bake";
 import { parseQuery, QUERY_FENCE, resolveContext } from "./query";
 import { ResultPanel, type PanelActions } from "./render";
+import type { Sending } from "./send-request";
 import { expandBlock } from "./markdown";
 import { visibleSelection, type Expansion, type ShownPassage } from "./selection";
 import { ViewState } from "./view-state";
+import { holdsBlock, type CheckReport, type Checks } from "./check";
 import type { QueryEngine } from "./engine";
 import type { VaultIndex } from "./indexer";
+import type { NoteTexts } from "./note-texts";
 import type { Settings } from "./settings";
-import type { Judgement, QueryResult, QuerySpec } from "./types";
+import type { Judgement, Offer, QueryResult, QuerySpec } from "./types";
 
 /** What a view reads from the plugin. The plugin is one; a test can be another. */
 export interface QueryViewHost {
@@ -19,8 +22,11 @@ export interface QueryViewHost {
   engine: QueryEngine;
   /** Null when no Jev key is set: the view says so and shows local matches. */
   client: object | null;
-  indexError: string;
-  clientError: string;
+  texts: Pick<NoteTexts, "read">;
+  /** Sends passages to Jev, for a press and for nothing else. */
+  checks: Checks;
+  /** Read again the notes that could not be read, then update every open question. */
+  readAgain(): Promise<void>;
   stopped: boolean;
   views: Set<QueryView>;
   autoViews: Map<string, QueryView>;
@@ -30,6 +36,8 @@ export interface QueryViewHost {
 
 /** A finished run with the reader's choices applied: everything the screen and a save read. */
 interface Current { base: QueryResult; spec: QuerySpec; choices: Choices; review: Review; shown: ShownPassage[]; undo?: { key: string; after?: string } }
+/** Answers come in groups. The list follows this often, so that it can be read meanwhile. */
+const FOLLOW_MS = 500;
 interface UnsavedEdit { spec: QuerySpec; edit: ChoiceEdit }
 /** An action on the Selection, decided against the Selection as it is when its turn comes. */
 type Decide = (now: Current) => ChoiceEdit | undefined | Promise<ChoiceEdit | undefined>;
@@ -57,6 +65,14 @@ export class QueryView extends MarkdownRenderChild {
   private retry?: { passages: string; save: () => Promise<TFile> };
   private statusFor?: string;
   private saving = false;
+  /** Answers that came and are not on screen yet. */
+  private following?: number;
+  /** The check this view started. Its end is said aloud, because a screen reader does not see the button go. */
+  private toldOf?: Readonly<CheckReport>;
+  /** The question this view asks, in the form `questionKey` gives. */
+  question?: string;
+  /** Whether the note held this query block when it was drawn. Another plugin can draw one that stands in no note. */
+  private inNote = false;
 
   constructor(
     private readonly plugin: QueryViewHost,
@@ -79,6 +95,8 @@ export class QueryView extends MarkdownRenderChild {
     this.state.stop();
     this.run?.abort();
     this.closing.abort();
+    window.clearTimeout(this.following);
+    this.plugin.checks.revision++;
     this.plugin.views.delete(this);
     if (this.autoKey && this.plugin.autoViews.get(this.autoKey) === this) this.plugin.autoViews.delete(this.autoKey);
     this.containerEl.empty();
@@ -97,52 +115,69 @@ export class QueryView extends MarkdownRenderChild {
       if (!current()) return;
       // A note with explicit query blocks does not also get an automatic view.
       if (this.blockSource === undefined && QUERY_FENCE.test(text)) { this.closePanel(); return; }
+      this.inNote ||= this.blockSource !== undefined && holdsBlock(text, this.blockSource);
       spec = parseQuery(file.path, text, this.plugin.settings.queryFolder, this.blockSource);
-      spec.contextPaths = [...resolveContext(this.plugin.app, file, spec.contextPaths)];
-      // The answer to this question stays up, and usable, until a newer one is complete.
-      if (this.current && questionKey(this.current.spec) !== questionKey(spec)) this.closePanel();
-      this.openPanel();
+      // Links resolve only once the vault is listed, so this waits for the index too.
+      if (!this.panel) this.openPanel();
       await this.plugin.index.whenReady();
       if (!current()) return;
-      if (this.plugin.indexError) throw new Error(this.plugin.indexError);
-      if (this.plugin.clientError) throw new Error(this.plugin.clientError);
+      spec.contextPaths = [...resolveContext(this.plugin.app, file, spec.contextPaths)];
+      // The answer to this question stays up, and usable, until a newer one is complete.
+      this.question = questionKey(spec);
+      if (this.current && questionKey(this.current.spec) !== this.question) this.closePanel();
+      const panel = this.openPanel(), { settings } = this.plugin;
+      if (!this.current) panel.progress("Finding passages locally…");
       const placed = await placedIds(readChoices(text, spec), path => this.plugin.index.blocksForPath(path));
-      const result = await this.ask(spec, run.signal, current, placed);
+      const result = await this.plugin.engine.run(spec, settings.candidateLimit, settings.resultLimit, spec.threshold ?? settings.threshold, run.signal, placed);
       if (!current()) return;
       await this.settle(result, spec, file, current);
-      if (current()) this.panel?.stale(null);
+      if (!current()) return;
+      this.panel?.stale(null);
     } catch (error) {
       if (!current()) return;
       await this.fail(error, spec);
     }
   }
 
-  private async ask(spec: QuerySpec, signal: AbortSignal, current: () => boolean, placed: ReadonlySet<string>): Promise<QueryResult> {
-    const { settings, engine, client } = this.plugin, started = Date.now(), first = !this.current;
-    let completed = 0, total = 0, partial = 0, rendering = Promise.resolve();
-    const showProgress = () => {
-      const seconds = Math.floor((Date.now() - started) / 1000);
-      if (!current() || (!first && !seconds)) return;
-      this.panel?.progress(client ? `Jev is checking passages: ${completed}/${total} · ${seconds}s` : "Finding passages locally…");
-    };
-    const timer = window.setInterval(showProgress, 1000);
+  /** The question that the note asks here now, whatever is on screen. A check looks at this before it sends. */
+  async asked(): Promise<string | undefined> {
     try {
-      return await engine.run(spec, settings.candidateLimit, settings.resultLimit, spec.threshold ?? settings.threshold,
-        (done, count) => { completed = done; total = count; showProgress(); },
-        first ? result => {
-          const revision = ++partial;
-          rendering = rendering.then(async () => {
-            if (!current() || revision !== partial) return;
-            const choices = readChoices(await this.plugin.app.vault.cachedRead(this.queryFile()), spec);
-            const { review, shown } = await this.compose(result, spec, choices);
-            if (current() && revision === partial) await this.panel?.show({ spec, review, shown, settled: false });
-          }).catch(error => console.warn("Qualitative Query: partial rendering failed", error));
-        } : undefined, signal, placed);
-    } finally {
-      window.clearInterval(timer);
-      partial++;
-      await rendering;
+      const file = this.queryFile(), texts = await this.plugin.texts.read(file);
+      if (this.closing.signal.aborted) return undefined;
+      const asked = new Set(texts.map(text => {
+        if (this.blockSource === undefined ? QUERY_FENCE.test(text) : this.inNote && !holdsBlock(text, this.blockSource)) return undefined;
+        const spec = parseQuery(file.path, text, this.plugin.settings.queryFolder, this.blockSource);
+        return questionKey({ ...spec, contextPaths: [...resolveContext(this.plugin.app, file, spec.contextPaths)] });
+      }));
+      // An editor and the saved note that disagree ask nothing yet.
+      return asked.size === 1 ? [...asked][0] : undefined;
+    } catch { return undefined; }
+  }
+
+  /** A check of this question started, went on or ended. */
+  checkChanged(): void {
+    const sending = this.sending();
+    this.panel?.sending(sending);
+    if (this.toldOf && this.toldOf === sending.report && this.toldOf.over) {
+      this.panel?.announce(this.toldOf.reason ? `${this.toldOf.reason} Nothing more is sent.` : `The check is done. Jev judged ${count(this.toldOf.answered)}.`);
+      this.toldOf = undefined;
     }
+    // The first look comes at once, so that no pane goes on offering what is being sent.
+    this.following ??= window.setTimeout(() => {
+      this.following = undefined;
+      void this.inTurn(async () => {
+        const { current } = this;
+        if (!current?.base.update) return;
+        const base = current.base.update();
+        this.current = { ...current, base, ...await this.compose(base, current.spec, current.choices) };
+        await this.draw();
+      }).catch(error => console.warn("Qualitative Query: answers could not be shown", error));
+    }, FOLLOW_MS);
+  }
+
+  private sending(): Sending {
+    const { question, plugin: { checks } } = this;
+    return question === undefined ? { underWay: 0 } : { report: checks.report(question), underWay: checks.underWayFor(question) };
   }
 
   private queryFile(): TFile {
@@ -167,7 +202,7 @@ export class QueryView extends MarkdownRenderChild {
 
   /** What is saved is what is shown: one Selection, read by the panel and the save alike. */
   private async compose(base: QueryResult, spec: QuerySpec, choices: Choices): Promise<Pick<Current, "review" | "shown">> {
-    const review = await applyChoices(choices, base, path => this.plugin.index.blocksForPath(path));
+    const review = await applyChoices(choices, base, path => this.plugin.index.blocksForPath(path), this.plugin.index.unreadable);
     return { review, shown: visibleSelection(review.result.judgements, spec.adjacent ?? 0, this.expand) };
   }
 
@@ -199,7 +234,7 @@ export class QueryView extends MarkdownRenderChild {
     const { spec, review, shown } = current;
     this.dropOldStatus(panel, current);
     const passage = current.undo && review.removed.find(({ state, judgement }) => state === "active" && judgement && refKey(review.refs.get(judgement.candidate.id)!) === current.undo!.key);
-    await panel.show({ spec, review, shown, settled: true, undo: passage && { passage, ...current.undo! } }, touched);
+    await panel.show({ spec, review, shown, settled: true, sending: this.sending(), unreadable: this.plugin.index.unreadable, undo: passage && { passage, ...current.undo! } }, touched);
     panel.progress(null);
   }
 
@@ -215,6 +250,8 @@ export class QueryView extends MarkdownRenderChild {
     const message = error instanceof Error ? error.message : String(error);
     await this.inTurn(async () => {
       if (this.panel && this.current && spec && questionKey(this.current.spec) === questionKey(spec)) {
+        // A run that began to answer may have replaced what is still the last complete answer.
+        await this.draw();
         this.panel.stale(message);
         this.panel.progress(null);
         this.panel.announce(`Not updated. ${message}`);
@@ -224,7 +261,7 @@ export class QueryView extends MarkdownRenderChild {
       const asked = spec ?? { question: "", folder: this.plugin.settings.queryFolder, contextPaths: [], criteria: { mode: "generic" as const } };
       const { review, shown } = await this.compose({ status: "error", candidates: [], judgements: [], error: message }, asked, { included: [], removed: [], order: [] });
       const panel = this.openPanel();
-      await panel.show({ spec: asked, review, shown, settled: false });
+      await panel.show({ spec: asked, review, shown, settled: false, sending: this.sending(), unreadable: this.plugin.index.unreadable });
       panel.progress(null);
     });
   }
@@ -275,7 +312,28 @@ export class QueryView extends MarkdownRenderChild {
     } finally { this.writing = undefined; }
   }
 
+  /** The one way for text to leave. `offer` is what the panel had on screen when it was pressed. */
+  private check(offer: Offer, passages: number): boolean {
+    const { checks } = this.plugin, started = checks.start(offer, passages);
+    this.toldOf = started ? checks.report(offer.question) : undefined;
+    if (!this.toldOf) return started;
+    const told = `Jev is checking ${count(this.toldOf.total)}.`;
+    this.panel?.announce(told);
+    // After the check an edited passage has no mark that would find its place again, so the note takes its present name now.
+    if (this.current?.review.order) this.act("", ({ review: { order, superseded } }) => order && { kind: "order", order, superseded }, () => told);
+    return started;
+  }
+
   private readonly actions: PanelActions = {
+    check: (offer, passages) => this.check(offer, passages),
+    stop: () => {
+      const { question, plugin: { checks } } = this;
+      if (question === undefined) return;
+      checks.stop(question);
+      const left = checks.underWayFor(question);
+      this.panel?.announce(`Stopped. Nothing more is sent.${left ? ` ${count(left)} ${left === 1 ? "is" : "are"} already on the way to Jev.` : ""}`);
+    },
+    readAgain: () => { void this.plugin.readAgain(); },
     remove: key => this.act(key, ({ review, shown }) => {
       const passage = shown[position(review, shown, key)];
       return passage && { kind: "remove", passage: review.refs.get(passage.judgement.candidate.id)! };
@@ -336,7 +394,8 @@ export class QueryView extends MarkdownRenderChild {
       this.saving = false;
       if (this.state.endSave()) void this.refresh();
     }
-    panel.saving(false, "Saved.");
+    const { unjudged = 0, skipped = 0, changed = 0 } = current.base.stats ?? {}, missed = unjudged + skipped - changed;
+    panel.saving(false, ["Saved.", missed && `The note says that ${missed} matches were not judged by Jev.`, current.shown.some(({ judgement }) => judgement.changed) && "The note marks what changed since Jev read it."].filter(Boolean).join(" "));
     new Notice("Passages saved. Open a source note’s backlinks to see the connection.");
     await this.plugin.app.workspace.getLeaf(true).openFile(file, { state: { mode: "preview" } });
   }

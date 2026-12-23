@@ -1,0 +1,668 @@
+{
+ "lab:one none": {
+  "{\"context\":\"\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n- Solitude list ^li1\\n  - Solitude child\",\"question\":\"What is solitude?\"}": {
+   "score": 0.5,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.5
+   }
+  },
+  "{\"context\":\"\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n> Solitude quote\",\"question\":\"What is solitude?\"}": {
+   "score": 0.51,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.51
+   }
+  },
+  "{\"context\":\"\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\nSolitude plain.\",\"question\":\"What is solitude?\"}": {
+   "score": 0.52,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.52
+   }
+  },
+  "{\"context\":\"\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n| Solitude | b |\\n|---|---|\\n| x | 2 |\",\"question\":\"What is solitude?\"}": {
+   "score": 0.53,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.53
+   }
+  },
+  "{\"context\":\"\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\nSolitude saved already. ^qq-aaaa\",\"question\":\"What is solitude?\"}": {
+   "score": 0.54,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.54
+   }
+  }
+ },
+ "lab:one note": {
+  "{\"context\":\"# One\\n\\nBackground one.\\n\\n# Two\\n\\nBackground two.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n- Solitude list ^li1\\n  - Solitude child\",\"question\":\"What is solitude?\"}": {
+   "score": 0.55,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.55
+   }
+  },
+  "{\"context\":\"# One\\n\\nBackground one.\\n\\n# Two\\n\\nBackground two.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n> Solitude quote\",\"question\":\"What is solitude?\"}": {
+   "score": 0.56,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.56
+   }
+  },
+  "{\"context\":\"# One\\n\\nBackground one.\\n\\n# Two\\n\\nBackground two.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\nSolitude plain.\",\"question\":\"What is solitude?\"}": {
+   "score": 0.5700000000000001,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.5700000000000001
+   }
+  },
+  "{\"context\":\"# One\\n\\nBackground one.\\n\\n# Two\\n\\nBackground two.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n| Solitude | b |\\n|---|---|\\n| x | 2 |\",\"question\":\"What is solitude?\"}": {
+   "score": 0.58,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.58
+   }
+  },
+  "{\"context\":\"# One\\n\\nBackground one.\\n\\n# Two\\n\\nBackground two.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\nSolitude saved already. ^qq-aaaa\",\"question\":\"What is solitude?\"}": {
+   "score": 0.59,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.59
+   }
+  }
+ },
+ "lab:one section": {
+  "{\"context\":\"# Two\\n\\nBackground two.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n- Solitude list ^li1\\n  - Solitude child\",\"question\":\"What is solitude?\"}": {
+   "score": 0.6,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.6
+   }
+  },
+  "{\"context\":\"# Two\\n\\nBackground two.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n> Solitude quote\",\"question\":\"What is solitude?\"}": {
+   "score": 0.61,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.61
+   }
+  },
+  "{\"context\":\"# Two\\n\\nBackground two.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\nSolitude plain.\",\"question\":\"What is solitude?\"}": {
+   "score": 0.62,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.62
+   }
+  },
+  "{\"context\":\"# Two\\n\\nBackground two.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n| Solitude | b |\\n|---|---|\\n| x | 2 |\",\"question\":\"What is solitude?\"}": {
+   "score": 0.63,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.63
+   }
+  },
+  "{\"context\":\"# Two\\n\\nBackground two.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\nSolitude saved already. ^qq-aaaa\",\"question\":\"What is solitude?\"}": {
+   "score": 0.64,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.64
+   }
+  }
+ },
+ "lab:one note with IDs": {
+  "{\"context\":\"---\\ntag: x\\n---\\n# One\\n\\nBackground with an id. ^keep1\\n\\n- item ^li2\\n\\n> quoted\\n\\n^keep2\\n\\n# Two\\n\\nMore. ^keep3\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n- Solitude list ^li1\\n  - Solitude child\",\"question\":\"What is solitude?\"}": {
+   "score": 0.65,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.65
+   }
+  },
+  "{\"context\":\"---\\ntag: x\\n---\\n# One\\n\\nBackground with an id. ^keep1\\n\\n- item ^li2\\n\\n> quoted\\n\\n^keep2\\n\\n# Two\\n\\nMore. ^keep3\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n> Solitude quote\",\"question\":\"What is solitude?\"}": {
+   "score": 0.66,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.66
+   }
+  },
+  "{\"context\":\"---\\ntag: x\\n---\\n# One\\n\\nBackground with an id. ^keep1\\n\\n- item ^li2\\n\\n> quoted\\n\\n^keep2\\n\\n# Two\\n\\nMore. ^keep3\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\nSolitude plain.\",\"question\":\"What is solitude?\"}": {
+   "score": 0.67,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.67
+   }
+  },
+  "{\"context\":\"---\\ntag: x\\n---\\n# One\\n\\nBackground with an id. ^keep1\\n\\n- item ^li2\\n\\n> quoted\\n\\n^keep2\\n\\n# Two\\n\\nMore. ^keep3\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n| Solitude | b |\\n|---|---|\\n| x | 2 |\",\"question\":\"What is solitude?\"}": {
+   "score": 0.6799999999999999,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.6799999999999999
+   }
+  },
+  "{\"context\":\"---\\ntag: x\\n---\\n# One\\n\\nBackground with an id. ^keep1\\n\\n- item ^li2\\n\\n> quoted\\n\\n^keep2\\n\\n# Two\\n\\nMore. ^keep3\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\nSolitude saved already. ^qq-aaaa\",\"question\":\"What is solitude?\"}": {
+   "score": 0.69,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.69
+   }
+  }
+ },
+ "lab:one section with an ID": {
+  "{\"context\":\"# Two\\n\\nMore. ^keep3\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n- Solitude list ^li1\\n  - Solitude child\",\"question\":\"What is solitude?\"}": {
+   "score": 0.7,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.7
+   }
+  },
+  "{\"context\":\"# Two\\n\\nMore. ^keep3\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n> Solitude quote\",\"question\":\"What is solitude?\"}": {
+   "score": 0.71,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.71
+   }
+  },
+  "{\"context\":\"# Two\\n\\nMore. ^keep3\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\nSolitude plain.\",\"question\":\"What is solitude?\"}": {
+   "score": 0.72,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.72
+   }
+  },
+  "{\"context\":\"# Two\\n\\nMore. ^keep3\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n| Solitude | b |\\n|---|---|\\n| x | 2 |\",\"question\":\"What is solitude?\"}": {
+   "score": 0.73,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.73
+   }
+  },
+  "{\"context\":\"# Two\\n\\nMore. ^keep3\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\nSolitude saved already. ^qq-aaaa\",\"question\":\"What is solitude?\"}": {
+   "score": 0.74,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.74
+   }
+  }
+ },
+ "lab:one block, ID at its end": {
+  "{\"context\":\"Background with an id. ^keep1\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n- Solitude list ^li1\\n  - Solitude child\",\"question\":\"What is solitude?\"}": {
+   "score": 0.75,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.75
+   }
+  },
+  "{\"context\":\"Background with an id. ^keep1\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n> Solitude quote\",\"question\":\"What is solitude?\"}": {
+   "score": 0.76,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.76
+   }
+  },
+  "{\"context\":\"Background with an id. ^keep1\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\nSolitude plain.\",\"question\":\"What is solitude?\"}": {
+   "score": 0.77,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.77
+   }
+  },
+  "{\"context\":\"Background with an id. ^keep1\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n| Solitude | b |\\n|---|---|\\n| x | 2 |\",\"question\":\"What is solitude?\"}": {
+   "score": 0.78,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.78
+   }
+  },
+  "{\"context\":\"Background with an id. ^keep1\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\nSolitude saved already. ^qq-aaaa\",\"question\":\"What is solitude?\"}": {
+   "score": 0.79,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.79
+   }
+  }
+ },
+ "lab:one list item": {
+  "{\"context\":\"- item ^li2\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n- Solitude list ^li1\\n  - Solitude child\",\"question\":\"What is solitude?\"}": {
+   "score": 0.8,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.8
+   }
+  },
+  "{\"context\":\"- item ^li2\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n> Solitude quote\",\"question\":\"What is solitude?\"}": {
+   "score": 0.81,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.81
+   }
+  },
+  "{\"context\":\"- item ^li2\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\nSolitude plain.\",\"question\":\"What is solitude?\"}": {
+   "score": 0.8200000000000001,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.8200000000000001
+   }
+  },
+  "{\"context\":\"- item ^li2\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n| Solitude | b |\\n|---|---|\\n| x | 2 |\",\"question\":\"What is solitude?\"}": {
+   "score": 0.8300000000000001,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.8300000000000001
+   }
+  },
+  "{\"context\":\"- item ^li2\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\nSolitude saved already. ^qq-aaaa\",\"question\":\"What is solitude?\"}": {
+   "score": 0.8400000000000001,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.8400000000000001
+   }
+  }
+ },
+ "lab:one block, ID on its own line": {
+  "{\"context\":\"> quoted\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n- Solitude list ^li1\\n  - Solitude child\",\"question\":\"What is solitude?\"}": {
+   "score": 0.85,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.85
+   }
+  },
+  "{\"context\":\"> quoted\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n> Solitude quote\",\"question\":\"What is solitude?\"}": {
+   "score": 0.86,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.86
+   }
+  },
+  "{\"context\":\"> quoted\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\nSolitude plain.\",\"question\":\"What is solitude?\"}": {
+   "score": 0.87,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.87
+   }
+  },
+  "{\"context\":\"> quoted\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n| Solitude | b |\\n|---|---|\\n| x | 2 |\",\"question\":\"What is solitude?\"}": {
+   "score": 0.88,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.88
+   }
+  },
+  "{\"context\":\"> quoted\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\nSolitude saved already. ^qq-aaaa\",\"question\":\"What is solitude?\"}": {
+   "score": 0.89,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.89
+   }
+  }
+ },
+ "lab:one two notes": {
+  "{\"context\":\"---\\ntag: x\\n---\\n# One\\n\\nBackground with an id. ^keep1\\n\\n- item ^li2\\n\\n> quoted\\n\\n^keep2\\n\\n# Two\\n\\nMore. ^keep3\\n\\n\\n# One\\n\\nBackground one.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n- Solitude list ^li1\\n  - Solitude child\",\"question\":\"What is solitude?\"}": {
+   "score": 0.5,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.5
+   }
+  },
+  "{\"context\":\"---\\ntag: x\\n---\\n# One\\n\\nBackground with an id. ^keep1\\n\\n- item ^li2\\n\\n> quoted\\n\\n^keep2\\n\\n# Two\\n\\nMore. ^keep3\\n\\n\\n# One\\n\\nBackground one.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n> Solitude quote\",\"question\":\"What is solitude?\"}": {
+   "score": 0.51,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.51
+   }
+  },
+  "{\"context\":\"---\\ntag: x\\n---\\n# One\\n\\nBackground with an id. ^keep1\\n\\n- item ^li2\\n\\n> quoted\\n\\n^keep2\\n\\n# Two\\n\\nMore. ^keep3\\n\\n\\n# One\\n\\nBackground one.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\nSolitude plain.\",\"question\":\"What is solitude?\"}": {
+   "score": 0.52,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.52
+   }
+  },
+  "{\"context\":\"---\\ntag: x\\n---\\n# One\\n\\nBackground with an id. ^keep1\\n\\n- item ^li2\\n\\n> quoted\\n\\n^keep2\\n\\n# Two\\n\\nMore. ^keep3\\n\\n\\n# One\\n\\nBackground one.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\n| Solitude | b |\\n|---|---|\\n| x | 2 |\",\"question\":\"What is solitude?\"}": {
+   "score": 0.53,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.53
+   }
+  },
+  "{\"context\":\"---\\ntag: x\\n---\\n# One\\n\\nBackground with an id. ^keep1\\n\\n- item ^li2\\n\\n> quoted\\n\\n^keep2\\n\\n# Two\\n\\nMore. ^keep3\\n\\n\\n# One\\n\\nBackground one.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:one\",\"passage\":\"[Headings: One]\\nSolitude saved already. ^qq-aaaa\",\"question\":\"What is solitude?\"}": {
+   "score": 0.54,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.54
+   }
+  }
+ },
+ "lab:ten:batch-10 none": {
+  "{\"context\":\"\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n- Solitude list ^li1\\n  - Solitude child\",\"question\":\"What is solitude?\"}": {
+   "score": 0.55,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.55
+   }
+  },
+  "{\"context\":\"\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n> Solitude quote\",\"question\":\"What is solitude?\"}": {
+   "score": 0.56,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.56
+   }
+  },
+  "{\"context\":\"\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\nSolitude plain.\",\"question\":\"What is solitude?\"}": {
+   "score": 0.5700000000000001,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.5700000000000001
+   }
+  },
+  "{\"context\":\"\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n| Solitude | b |\\n|---|---|\\n| x | 2 |\",\"question\":\"What is solitude?\"}": {
+   "score": 0.58,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.58
+   }
+  },
+  "{\"context\":\"\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\nSolitude saved already. ^qq-aaaa\",\"question\":\"What is solitude?\"}": {
+   "score": 0.59,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.59
+   }
+  }
+ },
+ "lab:ten:batch-10 note": {
+  "{\"context\":\"# One\\n\\nBackground one.\\n\\n# Two\\n\\nBackground two.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n- Solitude list ^li1\\n  - Solitude child\",\"question\":\"What is solitude?\"}": {
+   "score": 0.6,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.6
+   }
+  },
+  "{\"context\":\"# One\\n\\nBackground one.\\n\\n# Two\\n\\nBackground two.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n> Solitude quote\",\"question\":\"What is solitude?\"}": {
+   "score": 0.61,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.61
+   }
+  },
+  "{\"context\":\"# One\\n\\nBackground one.\\n\\n# Two\\n\\nBackground two.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\nSolitude plain.\",\"question\":\"What is solitude?\"}": {
+   "score": 0.62,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.62
+   }
+  },
+  "{\"context\":\"# One\\n\\nBackground one.\\n\\n# Two\\n\\nBackground two.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n| Solitude | b |\\n|---|---|\\n| x | 2 |\",\"question\":\"What is solitude?\"}": {
+   "score": 0.63,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.63
+   }
+  },
+  "{\"context\":\"# One\\n\\nBackground one.\\n\\n# Two\\n\\nBackground two.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\nSolitude saved already. ^qq-aaaa\",\"question\":\"What is solitude?\"}": {
+   "score": 0.64,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.64
+   }
+  }
+ },
+ "lab:ten:batch-10 section": {
+  "{\"context\":\"# Two\\n\\nBackground two.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n- Solitude list ^li1\\n  - Solitude child\",\"question\":\"What is solitude?\"}": {
+   "score": 0.65,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.65
+   }
+  },
+  "{\"context\":\"# Two\\n\\nBackground two.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n> Solitude quote\",\"question\":\"What is solitude?\"}": {
+   "score": 0.66,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.66
+   }
+  },
+  "{\"context\":\"# Two\\n\\nBackground two.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\nSolitude plain.\",\"question\":\"What is solitude?\"}": {
+   "score": 0.67,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.67
+   }
+  },
+  "{\"context\":\"# Two\\n\\nBackground two.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n| Solitude | b |\\n|---|---|\\n| x | 2 |\",\"question\":\"What is solitude?\"}": {
+   "score": 0.6799999999999999,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.6799999999999999
+   }
+  },
+  "{\"context\":\"# Two\\n\\nBackground two.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\nSolitude saved already. ^qq-aaaa\",\"question\":\"What is solitude?\"}": {
+   "score": 0.69,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.69
+   }
+  }
+ },
+ "lab:ten:batch-10 note with IDs": {
+  "{\"context\":\"---\\ntag: x\\n---\\n# One\\n\\nBackground with an id. ^keep1\\n\\n- item ^li2\\n\\n> quoted\\n\\n^keep2\\n\\n# Two\\n\\nMore. ^keep3\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n- Solitude list ^li1\\n  - Solitude child\",\"question\":\"What is solitude?\"}": {
+   "score": 0.7,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.7
+   }
+  },
+  "{\"context\":\"---\\ntag: x\\n---\\n# One\\n\\nBackground with an id. ^keep1\\n\\n- item ^li2\\n\\n> quoted\\n\\n^keep2\\n\\n# Two\\n\\nMore. ^keep3\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n> Solitude quote\",\"question\":\"What is solitude?\"}": {
+   "score": 0.71,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.71
+   }
+  },
+  "{\"context\":\"---\\ntag: x\\n---\\n# One\\n\\nBackground with an id. ^keep1\\n\\n- item ^li2\\n\\n> quoted\\n\\n^keep2\\n\\n# Two\\n\\nMore. ^keep3\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\nSolitude plain.\",\"question\":\"What is solitude?\"}": {
+   "score": 0.72,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.72
+   }
+  },
+  "{\"context\":\"---\\ntag: x\\n---\\n# One\\n\\nBackground with an id. ^keep1\\n\\n- item ^li2\\n\\n> quoted\\n\\n^keep2\\n\\n# Two\\n\\nMore. ^keep3\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n| Solitude | b |\\n|---|---|\\n| x | 2 |\",\"question\":\"What is solitude?\"}": {
+   "score": 0.73,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.73
+   }
+  },
+  "{\"context\":\"---\\ntag: x\\n---\\n# One\\n\\nBackground with an id. ^keep1\\n\\n- item ^li2\\n\\n> quoted\\n\\n^keep2\\n\\n# Two\\n\\nMore. ^keep3\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\nSolitude saved already. ^qq-aaaa\",\"question\":\"What is solitude?\"}": {
+   "score": 0.74,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.74
+   }
+  }
+ },
+ "lab:ten:batch-10 section with an ID": {
+  "{\"context\":\"# Two\\n\\nMore. ^keep3\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n- Solitude list ^li1\\n  - Solitude child\",\"question\":\"What is solitude?\"}": {
+   "score": 0.75,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.75
+   }
+  },
+  "{\"context\":\"# Two\\n\\nMore. ^keep3\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n> Solitude quote\",\"question\":\"What is solitude?\"}": {
+   "score": 0.76,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.76
+   }
+  },
+  "{\"context\":\"# Two\\n\\nMore. ^keep3\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\nSolitude plain.\",\"question\":\"What is solitude?\"}": {
+   "score": 0.77,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.77
+   }
+  },
+  "{\"context\":\"# Two\\n\\nMore. ^keep3\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n| Solitude | b |\\n|---|---|\\n| x | 2 |\",\"question\":\"What is solitude?\"}": {
+   "score": 0.78,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.78
+   }
+  },
+  "{\"context\":\"# Two\\n\\nMore. ^keep3\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\nSolitude saved already. ^qq-aaaa\",\"question\":\"What is solitude?\"}": {
+   "score": 0.79,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.79
+   }
+  }
+ },
+ "lab:ten:batch-10 block, ID at its end": {
+  "{\"context\":\"Background with an id. ^keep1\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n- Solitude list ^li1\\n  - Solitude child\",\"question\":\"What is solitude?\"}": {
+   "score": 0.8,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.8
+   }
+  },
+  "{\"context\":\"Background with an id. ^keep1\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n> Solitude quote\",\"question\":\"What is solitude?\"}": {
+   "score": 0.81,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.81
+   }
+  },
+  "{\"context\":\"Background with an id. ^keep1\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\nSolitude plain.\",\"question\":\"What is solitude?\"}": {
+   "score": 0.8200000000000001,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.8200000000000001
+   }
+  },
+  "{\"context\":\"Background with an id. ^keep1\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n| Solitude | b |\\n|---|---|\\n| x | 2 |\",\"question\":\"What is solitude?\"}": {
+   "score": 0.8300000000000001,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.8300000000000001
+   }
+  },
+  "{\"context\":\"Background with an id. ^keep1\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\nSolitude saved already. ^qq-aaaa\",\"question\":\"What is solitude?\"}": {
+   "score": 0.8400000000000001,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.8400000000000001
+   }
+  }
+ },
+ "lab:ten:batch-10 list item": {
+  "{\"context\":\"- item ^li2\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n- Solitude list ^li1\\n  - Solitude child\",\"question\":\"What is solitude?\"}": {
+   "score": 0.85,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.85
+   }
+  },
+  "{\"context\":\"- item ^li2\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n> Solitude quote\",\"question\":\"What is solitude?\"}": {
+   "score": 0.86,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.86
+   }
+  },
+  "{\"context\":\"- item ^li2\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\nSolitude plain.\",\"question\":\"What is solitude?\"}": {
+   "score": 0.87,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.87
+   }
+  },
+  "{\"context\":\"- item ^li2\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n| Solitude | b |\\n|---|---|\\n| x | 2 |\",\"question\":\"What is solitude?\"}": {
+   "score": 0.88,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.88
+   }
+  },
+  "{\"context\":\"- item ^li2\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\nSolitude saved already. ^qq-aaaa\",\"question\":\"What is solitude?\"}": {
+   "score": 0.89,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.89
+   }
+  }
+ },
+ "lab:ten:batch-10 block, ID on its own line": {
+  "{\"context\":\"> quoted\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n- Solitude list ^li1\\n  - Solitude child\",\"question\":\"What is solitude?\"}": {
+   "score": 0.5,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.5
+   }
+  },
+  "{\"context\":\"> quoted\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n> Solitude quote\",\"question\":\"What is solitude?\"}": {
+   "score": 0.51,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.51
+   }
+  },
+  "{\"context\":\"> quoted\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\nSolitude plain.\",\"question\":\"What is solitude?\"}": {
+   "score": 0.52,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.52
+   }
+  },
+  "{\"context\":\"> quoted\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n| Solitude | b |\\n|---|---|\\n| x | 2 |\",\"question\":\"What is solitude?\"}": {
+   "score": 0.53,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.53
+   }
+  },
+  "{\"context\":\"> quoted\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\nSolitude saved already. ^qq-aaaa\",\"question\":\"What is solitude?\"}": {
+   "score": 0.54,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.54
+   }
+  }
+ },
+ "lab:ten:batch-10 two notes": {
+  "{\"context\":\"---\\ntag: x\\n---\\n# One\\n\\nBackground with an id. ^keep1\\n\\n- item ^li2\\n\\n> quoted\\n\\n^keep2\\n\\n# Two\\n\\nMore. ^keep3\\n\\n\\n# One\\n\\nBackground one.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n- Solitude list ^li1\\n  - Solitude child\",\"question\":\"What is solitude?\"}": {
+   "score": 0.55,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.55
+   }
+  },
+  "{\"context\":\"---\\ntag: x\\n---\\n# One\\n\\nBackground with an id. ^keep1\\n\\n- item ^li2\\n\\n> quoted\\n\\n^keep2\\n\\n# Two\\n\\nMore. ^keep3\\n\\n\\n# One\\n\\nBackground one.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n> Solitude quote\",\"question\":\"What is solitude?\"}": {
+   "score": 0.56,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.56
+   }
+  },
+  "{\"context\":\"---\\ntag: x\\n---\\n# One\\n\\nBackground with an id. ^keep1\\n\\n- item ^li2\\n\\n> quoted\\n\\n^keep2\\n\\n# Two\\n\\nMore. ^keep3\\n\\n\\n# One\\n\\nBackground one.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\nSolitude plain.\",\"question\":\"What is solitude?\"}": {
+   "score": 0.5700000000000001,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.5700000000000001
+   }
+  },
+  "{\"context\":\"---\\ntag: x\\n---\\n# One\\n\\nBackground with an id. ^keep1\\n\\n- item ^li2\\n\\n> quoted\\n\\n^keep2\\n\\n# Two\\n\\nMore. ^keep3\\n\\n\\n# One\\n\\nBackground one.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\n| Solitude | b |\\n|---|---|\\n| x | 2 |\",\"question\":\"What is solitude?\"}": {
+   "score": 0.58,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.58
+   }
+  },
+  "{\"context\":\"---\\ntag: x\\n---\\n# One\\n\\nBackground with an id. ^keep1\\n\\n- item ^li2\\n\\n> quoted\\n\\n^keep2\\n\\n# Two\\n\\nMore. ^keep3\\n\\n\\n# One\\n\\nBackground one.\\n\",\"criteria\":{\"mode\":\"generic\"},\"keyVersion\":2,\"namespace\":\"lab:ten:batch-10\",\"passage\":\"[Headings: One]\\nSolitude saved already. ^qq-aaaa\",\"question\":\"What is solitude?\"}": {
+   "score": 0.59,
+   "contribution": "other",
+   "scores": {
+    "relevant": 0.59
+   }
+  }
+ }
+}

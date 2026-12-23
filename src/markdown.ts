@@ -152,7 +152,7 @@ export function parseMarkdown(path: string, source: string): Block[] {
       lineStart: start + 1,
       lineEnd: end + 1,
       text,
-      searchText: text,
+      searchText: withoutBlockIds(text),
       kind,
       headingPath: headings.filter(Boolean),
       parentId,
@@ -292,6 +292,15 @@ function isListSibling(block: Block, other: Block): boolean {
 /** What the reader sees for a block: the assembled list context when there is one, else its text. */
 export function displayText(block: Block): string {
   return block.renderText ?? block.text;
+}
+
+/** Take back what Save wrote for these IDs: after a paragraph a word, after a quote or a table three lines. `exact` keeps all but the one space that Save put before its word. */
+export function withoutSavedIds(text: string, gone: (id: string) => boolean = () => true, exact = false): string {
+  return text.replace(/(?:\r?\n){2}\^(qq-[A-Za-z0-9-]+)[ \t]*\r?\n|(^|[ \t]+)\^(qq-[A-Za-z0-9-]+)[ \t]*$/gm, (whole: string, own?: string, space?: string, inline?: string) => !gone(own ?? inline ?? "") ? whole : exact && space ? space.slice(0, -1) : "");
+}
+/** Text without Obsidian's block IDs. Saving a passage adds one; that is no change to what it says. */
+export function withoutBlockIds(text: string, exact = false): string {
+  return withoutSavedIds(text, undefined, exact).replace(/(^|[ \t]+)\^[A-Za-z0-9-]+[ \t]*$/gm, (_whole, space: string) => exact ? space.slice(0, -1) : "");
 }
 
 function outerListUnit(block: Block, blocks: Block[]): Block {

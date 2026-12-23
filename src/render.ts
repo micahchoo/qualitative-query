@@ -3,7 +3,8 @@ import { displayText } from "./markdown";
 import { refKey, type MissingInclusion, type RemovedPassage, type Review } from "./manual-selection";
 import type { Expansion, ShownPassage } from "./selection";
 import { MAX_CONTEXT_CHARS } from "./limits";
-import type { Block, Judgement, QueryResult, QuerySpec } from "./types";
+import { passages, SendRequest, type Sending } from "./send-request";
+import type { Block, Judgement, Offer, QueryResult, QuerySpec } from "./types";
 
 /** Only the fence language changes; authored source content remains intact. */
 export function inertQueryBlocks(text: string): string {
@@ -15,6 +16,12 @@ export function inertQueryBlocks(text: string): string {
  * (`refKey`), so an action still finds it when lines moved before its turn came.
  */
 export interface PanelActions {
+  /** Send the first `passages` of this offer to Jev, once. False when nothing was sent. */
+  check(offer: Offer, passages: number): boolean;
+  /** End the check. What is on its way cannot be called back. */
+  stop(): void;
+  /** Read again the notes that could not be read. */
+  readAgain(): void;
   include(judgement: Judgement): void;
   undoInclusion(judgement: Judgement): void;
   forgetInclusion(missing: MissingInclusion): void;
@@ -30,8 +37,11 @@ export interface PanelContent {
   spec: QuerySpec;
   review: Review;
   shown: ShownPassage[];
-  /** False while passages are still being checked for the first time: the reader can read, not choose. */
+  /** False when there is only an error to show, and nothing to choose. */
   settled: boolean;
+  /** Notes that could not be read, so the answer does not cover them. */
+  unreadable: readonly string[];
+  sending: Sending;
   /** The passage just removed, and the one it stood behind, for a way back where the reader acted. */
   undo?: { passage: RemovedPassage; key: string; after?: string };
 }
@@ -41,6 +51,8 @@ const BELOW_PAGE = 25;
 const SAME_SPOT = 16;
 /** Longer than the gap in a double press, shorter than it takes to read what arrived and mean to press it. */
 const ARRIVAL_MS = 400;
+/** A person on the way to Stop needs about this long to see that it went away. */
+const GONE_MS = 600;
 /** How long presses on one spot keep moving the passage they started with. */
 const MOVING_MS = 2000;
 interface Spot { x: number; y: number; at: number }
@@ -74,6 +86,14 @@ interface Row {
  */
 export class ResultPanel extends Component {
   private readonly progressEl: HTMLElement;
+  private readonly progressText: HTMLElement;
+  /** What the view itself is doing, when that is worth saying. */
+  private doing: string | null = "Finding passages…";
+  private ticking?: number;
+  private readonly stopButton: HTMLElement;
+  private readonly sendRequest: SendRequest;
+  private readonly unreadableEl: HTMLElement;
+  private readonly unreadableText: HTMLElement;
   private readonly liveEl: HTMLElement;
   private readonly staleEl: HTMLElement;
   private readonly staleText: HTMLElement;
@@ -103,6 +123,8 @@ export class ResultPanel extends Component {
   private pointer?: { x: number; y: number };
   /** Where a change put another control under a still pointer. */
   private arrival?: Spot;
+  /** Where Stop was when the check ended. For a moment nothing there takes a press. */
+  private stopWas?: { box: DOMRect; at: number };
   private moving?: Spot & { key: string; by: number };
   private content?: PanelContent;
   private notices?: Component;
@@ -115,10 +137,18 @@ export class ResultPanel extends Component {
     container.addClass("qq-view");
     container.tabIndex = -1;
     this.liveEl = container.createDiv({ cls: "qq-live", attr: { role: "status" } });
-    this.progressEl = container.createDiv({ cls: "qq-status qq-progress", text: "Finding passages…" });
+    // Stop comes first in the view and first in its row: nothing above it or before it can move it.
+    this.progressEl = container.createDiv({ cls: "qq-status qq-progress" });
+    this.stopButton = this.button(this, this.progressEl, "stop", "Stop", () => actions.stop());
+    this.progressText = this.progressEl.createSpan({ text: this.doing ?? "" });
+    this.stopButton.hidden = true;
     this.staleEl = container.createDiv({ cls: "qq-stale" });
     this.staleText = this.staleEl.createSpan({ cls: "qq-error" });
     this.button(this, this.staleEl, "retry", "Try again", () => actions.retry());
+    this.unreadableEl = container.createDiv({ cls: "qq-unreadable" });
+    this.unreadableText = this.unreadableEl.createSpan();
+    this.button(this, this.unreadableEl, "read-again", "Read again", () => actions.readAgain());
+    this.sendRequest = new SendRequest(this, container, (parent, action, text, press) => this.button(this, parent, action, text, press), (offer, passages) => actions.check(offer, passages));
     this.toolsEl = container.createDiv({ cls: "qq-bake-actions" });
     this.saveButton = this.button(this, this.toolsEl, "save", "Save passages", () => { if (this.saveButton.getAttribute("aria-disabled") !== "true") actions.save(); });
     this.toolsEl.createEl("small", { text: " Makes a note that links to these passages. Adds block IDs to their notes." });
@@ -142,22 +172,45 @@ export class ResultPanel extends Component {
     this.removedSummary = this.removedEl.createEl("summary");
     this.removedEl.createEl("p", { cls: "qq-status", text: "Not shown above and not saved. This question remembers your choice." });
     this.removedList = this.removedEl.createDiv({ attr: { role: "list" } });
-    for (const el of [this.staleEl, this.toolsEl, this.detailsEl, this.belowEl, this.orderEl, this.removedEl]) el.hidden = true;
+    for (const el of [this.staleEl, this.unreadableEl, this.toolsEl, this.detailsEl, this.belowEl, this.orderEl, this.removedEl]) el.hidden = true;
     for (const type of ["pointerdown", "pointermove"] as const)
       this.registerDomEvent(container, type, ({ clientX: x, clientY: y }) => { this.pointer = { x, y }; });
-    // A held key repeats its click. That is one press, and on these controls it would take one passage after another.
+    // A held key repeats its click. That is one press, and on these controls it would take one passage after another, or send an offer that nobody read.
     this.registerDomEvent(container, "keydown", event => {
       const action = (event.target as HTMLElement).dataset?.qqAction;
-      if (event.repeat && action && ["remove", "include", "undo", "put-back", "forget"].includes(action)) event.preventDefault();
+      if (event.repeat && action && ["send", "remove", "include", "undo", "put-back", "forget"].includes(action)) event.preventDefault();
     });
   }
 
-  onunload(): void { this.closed = true; this.container.empty(); }
+  onunload(): void { this.closed = true; window.clearInterval(this.ticking); this.container.empty(); }
 
   /** What the view is waiting for, or null. The passages under it do not move. */
-  progress(text: string | null): void {
-    if (this.closed || this.progressEl.textContent === (text ?? "") && this.progressEl.hidden === (text === null)) return;
-    this.holding(undefined, () => { this.progressEl.setText(text ?? ""); this.progressEl.hidden = text === null; });
+  progress(text: string | null): void { this.doing = text; this.holding(undefined, () => this.drawProgress()); }
+
+  /** A check started, went on or ended, while the passages on screen did not change. */
+  sending(sending: Sending): void {
+    if (!this.content || this.closed) return;
+    this.content = { ...this.content, sending };
+    this.holding(undefined, () => this.drawSending());
+  }
+
+  private drawSending(): void {
+    const { review: { result }, sending, settled } = this.content!;
+    this.sendRequest.show(settled ? result.offer : undefined, sending, result.stats);
+    this.drawProgress();
+  }
+
+  private drawProgress(): void {
+    if (this.closed) return;
+    const { report, underWay } = this.content?.sending ?? { underWay: 0 }, running = report?.over === false;
+    if (!running && !this.stopButton.hidden) this.stopWas = { box: this.stopButton.getBoundingClientRect(), at: performance.now() };
+    this.stopButton.hidden = !running;
+    this.progressText.setText(running ? `Jev is checking passages: ${report.answered.toLocaleString()}/${report.total.toLocaleString()} · ${Math.floor((Date.now() - report.startedAt) / 1000)}s`
+      : underWay ? `Jev has ${passages(underWay)} and has not answered yet. That cannot be called back. An answer that comes later is still used.` : this.doing ?? "");
+    this.progressEl.hidden = !this.progressText.textContent;
+    if (running === (this.ticking !== undefined)) return;
+    window.clearInterval(this.ticking);
+    this.ticking = running ? window.setInterval(() => this.drawProgress(), 1000) : undefined;
   }
 
   saving(busy: boolean, status?: string, label = "Save passages"): void {
@@ -182,7 +235,9 @@ export class ResultPanel extends Component {
     this.content = content;
     this.holding(touched, () => {
       this.toolsEl.hidden = !settled || !rows.length;
-      this.drawFacts(result, shown.length);
+      this.drawSending();
+      this.drawUnreadable(content.unreadable);
+      this.drawFacts(result, shown.length, content.sending);
       const rejected = result.belowThreshold?.length ?? 0;
       this.belowEl.hidden = !rejected;
       this.belowSummary.setText(`${rejected} ${rejected === 1 ? "passage" : "passages"} below minimum score`);
@@ -192,9 +247,15 @@ export class ResultPanel extends Component {
       this.orderEl.hidden = !settled || !review.ordered;
       this.rows = this.place(this.listEl, this.rows, rows);
       this.drawUndo(settled ? content.undo : undefined);
-      this.drawRemoved(settled ? review.removed : []);
+      this.drawRemoved(settled ? review.removed : [], content.unreadable);
     });
     return true;
+  }
+
+  private drawUnreadable(paths: readonly string[]): void {
+    this.unreadableEl.hidden = !paths.length;
+    const named = paths.slice(0, 5).join(", "), more = paths.length - 5;
+    this.unreadableText.setText(paths.length ? `Not searched, because ${paths.length === 1 ? "this note" : `these ${paths.length} notes`} could not be read: ${named}${more > 0 ? ` and ${more} more` : ""}. ` : "");
   }
 
   private belowPage({ review }: PanelContent): ShownPassage[] {
@@ -218,7 +279,7 @@ export class ResultPanel extends Component {
       const key = ref ? refKey(ref) : judgement.candidate.id;
       const newcomer = content.settled && content.review.ordered && judgement.place === undefined && !judgement.manuallyIncluded;
       const signature = JSON.stringify([drawn(judgement.candidate), !below && narrow, content.spec.adjacent, judgement.candidate.path, judgement.candidate.headingPath, judgement.score, judgement.contribution,
-        judgement.manuallyIncluded, content.settled, newcomer, content.review.result.selection]);
+        judgement.manuallyIncluded, judgement.unjudged, judgement.changed, content.settled, newcomer, content.review.result.selection]);
       let row = known.get(key);
       if (row?.signature !== signature) {
         row = await this.draw(key, signature, passage, content, below, newcomer);
@@ -252,10 +313,10 @@ export class ResultPanel extends Component {
     const ordinal = meta.createSpan({ cls: "qq-live" });
     this.sourceLink(owner, meta, first.candidate.path, () => row.judgement.candidate.lineStart);
     meta.createSpan({ cls: "qq-breadcrumb", text: first.candidate.headingPath.join(" › ") });
-    if (!local && spec.criteria.mode === "default") meta.createSpan({ text: first.contribution });
+    if (!local && !first.unjudged && spec.criteria.mode === "default") meta.createSpan({ text: first.contribution });
     if (first.manuallyIncluded) meta.createSpan({ text: "Manually included" });
     if (newcomer) meta.createSpan({ text: "New since you set the order" });
-    meta.createSpan({ cls: "qq-score", text: local ? "Local match" : `Jev score ${first.score.toFixed(2)}` });
+    meta.createSpan({ cls: "qq-score", text: local ? "Local match" : first.unjudged ? "Local match · not judged" : `Jev score ${first.score.toFixed(2)}${first.changed ? " · changed since Jev read it" : ""}` });
     const content = el.createDiv({ cls: "qq-source-content" });
 
     let serial = 0, markdown: Component | undefined, current = "";
@@ -318,17 +379,17 @@ export class ResultPanel extends Component {
     return row;
   }
 
-  private drawFacts({ stats: s, selection }: QueryResult, shown: number): void {
+  private drawFacts({ stats: s, selection }: QueryResult, shown: number, { report }: Sending): void {
     this.factsEl.empty();
     this.detailsEl.hidden = !s;
     if (!s) return;
     const line = (text: string) => this.factsEl.createDiv({ cls: "qq-status", text });
-    this.detailsSummary.setText(`${shown} shown · ${selection === "local" ? `${s.shortlisted} local matches` : `${s.checked} checked by Jev`}`);
+    this.detailsSummary.setText(`${shown} shown · ${selection === "local" ? `${s.shortlisted} local matches` : `${s.checked} checked by Jev`}${s.unjudged > s.changed ? ` · ${s.unjudged - s.changed} not judged` : ""}${s.changed ? ` · ${s.changed} changed since` : ""}`);
     line(`Shortlisted ${s.shortlisted} passages from ${s.searchable} searchable blocks · ${s.overlapRemoved} overlaps removed${s.truncated ? ` · Window limit ${s.windowLimit} reached; more matches were available` : ""}.`);
     line(selection === "local"
       ? "Local matches · Jev minimum score does not apply."
-      : `${s.checked} checked · ${s.cached} cached · ${s.shared} shared · ${s.requested} sent in ${s.requests} requests · ${s.retries} retries · ${s.skipped} skipped · ${s.passed} meet minimum score ${s.threshold}.`);
-    if (s.requests) line(`Jev read ${s.inputTokens.toLocaleString()} input tokens · ${Math.round(s.requestMs / s.requests).toLocaleString()} ms average per request.`);
+      : `${s.checked} checked · ${s.unjudged - s.changed} not judged · ${s.changed} changed since Jev read ${s.changed === 1 ? "it" : "them"} · ${s.skipped} too long · ${s.passed} meet minimum score ${s.threshold}.`);
+    if (report?.requests) line(`Last check: ${report.answered.toLocaleString()} of ${passages(report.total)} answered · ${report.requests.toLocaleString()} requests, ${report.repeats.toLocaleString()} of them again because Jev was busy · Jev read ${report.inputTokens.toLocaleString()} input tokens in ${(report.requestMs / 1000).toFixed(1)}s.`);
     if (s.contextChars) line(`Explicit context: ${s.contextChars.toLocaleString()} / ${MAX_CONTEXT_CHARS.toLocaleString()} characters.`);
     line("Nearby text is not saved.");
   }
@@ -347,12 +408,12 @@ export class ResultPanel extends Component {
     this.listEl.insertBefore(el, before ? before.el.nextSibling : this.listEl.firstChild);
   }
 
-  private drawNotices({ review, shown, settled }: PanelContent): void {
+  private drawNotices({ review, shown, settled, unreadable }: PanelContent): void {
     const { result, missing, removed } = review, owner = this.notices = this.replace(this.notices);
     this.noticesEl.empty();
     if (result.warning) this.noticesEl.createDiv({ cls: "qq-warning", text: result.warning });
     if (settled) for (const lost of missing) {
-      const warning = this.noticesEl.createDiv({ cls: "qq-warning", text: `${lost.message} ` });
+      const warning = this.noticesEl.createDiv({ cls: "qq-warning", text: unreadable.includes(lost.entry.path) ? `Manual inclusion not shown: ${lost.entry.path} could not be read. ` : `${lost.message} ` });
       warning.dataset.qqRow = `${lost.entry.path}\u0000${lost.entry.fingerprint}`;
       this.button(owner, warning, "forget", "Remove inclusion", () => this.actions.forgetInclusion(lost));
     }
@@ -360,7 +421,7 @@ export class ResultPanel extends Component {
     else if (!shown.length && removed.length) this.noticesEl.createDiv({ cls: "qq-status", text: "You removed every passage. Put one back to save it." });
   }
 
-  private drawRemoved(removed: RemovedPassage[]): void {
+  private drawRemoved(removed: RemovedPassage[], unreadable: readonly string[]): void {
     const owner = this.removed = this.replace(this.removed);
     this.removedEl.hidden = !removed.length;
     this.removedSummary.setText(`Removed (${removed.length})`);
@@ -373,7 +434,8 @@ export class ResultPanel extends Component {
       if (block) this.sourceLink(owner, about, passage.path, () => block.lineStart); else about.createSpan({ text: passage.path });
       if (block) about.createDiv({ cls: "qq-excerpt", text: excerpt(block) });
       if (state === "dormant") about.createDiv({ cls: "qq-status", text: "Not among the matches now. It stays removed if it returns." });
-      if (state === "lapsed") about.createDiv({ cls: "qq-status", text: "This passage changed, moved or was deleted after you removed it. If it matches, it is shown again." });
+      if (state === "lapsed" && unreadable.includes(passage.path)) about.createDiv({ cls: "qq-status", text: "Its note could not be read. It stays removed." });
+      else if (state === "lapsed") about.createDiv({ cls: "qq-status", text: "This passage changed, moved or was deleted after you removed it. If it matches, it is shown again." });
       this.button(owner, el, "put-back", state === "active" ? "Put back" : "Forget removal", () => this.actions.putBack(passage));
     }
   }
@@ -402,12 +464,15 @@ export class ResultPanel extends Component {
     let first = seen.findIndex(row => row.key === touched && inView(row));
     if (first < 0) first = seen.findIndex(row => row.el === focusedRow && inView(row));
     if (first < 0) first = seen.findIndex(inView);
+    // While Stop is on the screen it keeps its place there, before any passage: a hand may be on its way to it.
+    const stop = this.stopButton, stopBox = gone(stop) ? undefined : stop.getBoundingClientRect(), holdStop = touched === undefined && stopBox && inView(stopBox);
     const under = this.underPointer();
     const anchor = seen[first], anchorList = anchor?.el.parentElement, slot = anchorList ? this.rowsIn(anchorList).indexOf(anchor.el) : -1;
 
     change();
 
-    if (scroller && anchor) {
+    if (scroller && holdStop && !gone(stop)) scroller.scrollTop += stop.getBoundingClientRect().top - stopBox.top;
+    else if (scroller && anchor) {
       // Whatever took a vanished passage's slot takes its height too; past the end, the one above keeps its own.
       const heir = !gone(anchor.el) ? undefined : this.undoEl?.dataset.qqUndo === anchor.key ? this.undoEl
         : anchorList && !gone(anchorList) ? this.rowsIn(anchorList)[slot] : undefined;
@@ -431,6 +496,8 @@ export class ResultPanel extends Component {
   }
 
   private successor(action: string | undefined, key: string | undefined, list: HTMLElement | undefined, index: number): HTMLElement {
+    // Not to a control of a passage: a second Enter would act on that. From here the next Tab reaches Stop.
+    if (!key && (action === undefined || action === "send" || action === "stop")) return this.container;
     const control = (row: HTMLElement | undefined, name = action) => row && (row.querySelector<HTMLElement>(`[data-qq-action="${name}"]`) ?? row);
     const rows = list && !list.closest("[hidden]") ? this.rowsIn(list) : [];
     return control(rows.find(row => row.dataset.qqRow === key) ?? rows[Math.min(index, rows.length - 1)])
@@ -456,6 +523,11 @@ export class ResultPanel extends Component {
     });
   }
 
+  private aimedAtStop(x: number, y: number): boolean {
+    const { stopWas } = this;
+    return !!stopWas && performance.now() - stopWas.at < GONE_MS && x >= stopWas.box.left && x <= stopWas.box.right && y >= stopWas.box.top && y <= stopWas.box.bottom;
+  }
+
   /**
    * One press acts on one passage. After an action, the next passage's control slides under a
    * pointer that has not moved, and the second half of a double press would land on it. So a
@@ -463,21 +535,21 @@ export class ResultPanel extends Component {
    * further: where the page has no room to hold the passage under the pointer, pressing the
    * same spot again still moves the passage the reader is moving.
    */
-  private button(owner: Component, parent: HTMLElement, action: string, text: string, press: () => void, move?: { key: string; by: -1 | 1 }): HTMLElement {
+  private button(owner: Component, parent: HTMLElement, action: string, text: string, press: (event: MouseEvent) => void, move?: { key: string; by: -1 | 1 }): HTMLElement {
     const button = parent.createEl("button", { text, attr: { type: "button" } });
     button.dataset.qqAction = action;
     owner.registerDomEvent(button, "click", event => {
       const { clientX: x, clientY: y, detail } = event;
-      if (!detail) { press(); return; } // From the keyboard or a screen reader: no pointer to be still.
+      if (!detail) { press(event); return; } // From the keyboard or a screen reader: no pointer to be still.
       const { moving } = this;
       if (move && moving?.by === move.by && near(moving, x, y, MOVING_MS)) {
         this.moving = { ...moving, at: performance.now() };
         this.actions.move(moving.key, move.by);
         return;
       }
-      if (near(this.arrival, x, y, ARRIVAL_MS)) return;
+      if (action !== "stop" && (near(this.arrival, x, y, ARRIVAL_MS) || this.aimedAtStop(x, y))) return; // Stop always counts.
       this.moving = move && { x, y, at: performance.now(), ...move };
-      press();
+      press(event);
     });
     return button;
   }

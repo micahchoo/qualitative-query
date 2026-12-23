@@ -45,7 +45,7 @@ Several passages move into a named map, and each question points at its own pass
 ```
 
 Passages share a request only when their question, criteria and context are identical.
-`src/batch.ts` holds that rule; `src/jev.ts` builds both bodies.
+A check has one question, criteria and context, so its requests cannot mix them; `src/jev.ts` builds both bodies.
 
 ## What is measured, and what is not
 

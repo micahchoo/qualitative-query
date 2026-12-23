@@ -4,6 +4,10 @@
 - **Passage**: An original block of text in a source note.
 - **Local retrieval**: Finding candidate passages on the device through keywords and, when available, related wording.
 - **Candidate**: A passage shortlisted for a question, before Jev checks whether it answers that question.
+- **Offer**: What one press of “Check” would send to Jev: passages, question, rules, context and model, as shown on the screen.
+- **Check**: The sending of one offer, once, after a press. It ends when it is done, stopped, or no longer true to its offer.
+- **Not judged**: A shortlisted passage without a Jev score. It waits for a press.
+- **Changed passage**: A passage edited after Jev judged it. It holds its place with the older score, marked, until a new check.
 - **Selection**: The ordered passages shown for a question, after the reader's choices.
 - **Choice**: A reader's decision about a question's passages: include, remove, or place. Kept in the query note.
 - **Removed passage**: A match the reader took out of the selection. It is listed, not saved, and can be put back.

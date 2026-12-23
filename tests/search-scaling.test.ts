@@ -88,6 +88,24 @@ it("retires cancelled shared work exactly once even if its operation settles lat
   expect(retired).toHaveBeenCalledTimes(1);
 });
 
+it("many cancelled subscribers leave one survivor and do not consume its result", async () => {
+  let finish!: (value: number) => void;
+  const retired = vi.fn();
+  const task = new SharedWork<number>(async () => new Promise(resolve => { finish = resolve; }), retired);
+  const survivor = task.join();
+  await Promise.resolve();
+  for (let i = 0; i < 100; i++) {
+    const controller = new AbortController();
+    const closed = task.join(controller.signal);
+    controller.abort();
+    await expect(closed).rejects.toThrow(/cancelled/);
+  }
+  expect(retired).not.toHaveBeenCalled();
+  finish(7);
+  expect(await survivor).toBe(7);
+  expect(retired).toHaveBeenCalledTimes(1);
+});
+
 it("preserves deterministic text ties in a bounded heap", () => {
   const rows = Array.from({ length: 2000 }, (_, i) => ({ id: String(i), score: i % 13 }));
   const compare = (a: typeof rows[0], b: typeof rows[0]) => b.score - a.score || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);

@@ -30,7 +30,7 @@ class Component {
   addChild(child) { this.children.push(child); child.load(); return child; }
   removeChild(child) { child.unload(); this.children = this.children.filter(c=>c!==child); }
   register(fn) { this.cleanups.push(fn); }
-  registerDomEvent() {}
+  registerDomEvent(el, type, fn) { el.addEventListener(type, fn); }
   load() { this.onload?.(); }
   unload() { this.onunload?.(); this.children.forEach(c=>c.unload()); this.cleanups.forEach(f=>f()); }
 }
@@ -40,11 +40,13 @@ const source = new TFile('Sources/Conflict.md');
 const query = new TFile('Queries/Conflict.md');
 const contents = new Map([[source.path,'# Conflict\n\nA conflict is a clash of incompatible goals.'],[query.path,'# Conflict\n\n```qualitative-query\nWhat defines a conflict?\n```']]);
 const callbacks = new Map();
+// Obsidian loads plugins before it has listed the vault, then announces every note as created.
+let listed = false, whenLaidOut;
 const app = {
   secretStorage:{getSecret(){return '';},setSecret(){}},
-  vault:{configDir:".custom-config",getMarkdownFiles(){return [source,query];},cachedRead:async f=>contents.get(f.path),read:async f=>contents.get(f.path),getAbstractFileByPath:p=>[source,query].find(f=>f.path===p),on:(event,fn)=>{callbacks.set(event,fn);return {};},offref(){}},
+  vault:{configDir:".custom-config",getMarkdownFiles(){return listed?[source,query]:[];},cachedRead:async f=>contents.get(f.path),read:async f=>contents.get(f.path),getAbstractFileByPath:p=>[source,query].find(f=>f.path===p),on:(event,fn)=>{callbacks.set(event,fn);return {};},offref(){}},
   metadataCache:{getFirstLinkpathDest:()=>null,on:()=>({}),offref(){}},
-  workspace:{iterateAllLeaves(){},on:()=>({}),offref(){},onLayoutReady(fn){fn();},openLinkText:async()=>{},getLeavesOfType:()=>[]}
+  workspace:{iterateAllLeaves(){},on:()=>({}),offref(){},onLayoutReady(fn){if(listed)fn();else whenLaidOut=fn;},openLinkText:async()=>{},getLeavesOfType:()=>[]}
 };
 class Plugin extends Component {
   constructor(){super();this.app=app;this.processors={};this.postprocessors=[];}
@@ -69,7 +71,7 @@ const obsidian={Modal:class{},Plugin,Component,MarkdownRenderChild,TFile,Markdow
   return {status:200,json:{model:body.model,answers,usage:{input_tokens:20,output_tokens:0}},headers:{}};
 },parseYaml:()=>({})};
 const moduleObject={exports:{}};
-vm.runInNewContext(fs.readFileSync(process.argv[2],'utf8'),{module:moduleObject,exports:moduleObject.exports,require:(name)=>{assert.equal(name,'obsidian');return obsidian;},console,setTimeout,clearTimeout,setInterval,clearInterval,window:{setTimeout,clearTimeout,setInterval,clearInterval},createEl:make,createDiv:options=>make('div',options),document:{createElement:()=>{throw new Error("Use Obsidian createEl helpers");}},URL,AbortController,TextEncoder,performance,crypto:require('node:crypto').webcrypto});
+vm.runInNewContext(fs.readFileSync(process.argv[2],'utf8'),{module:moduleObject,exports:moduleObject.exports,require:(name)=>{assert.equal(name,'obsidian');return obsidian;},console,setTimeout,clearTimeout,setInterval,clearInterval,window:{setTimeout,clearTimeout,setInterval,clearInterval,navigator:{onLine:true}},createEl:make,createDiv:options=>make('div',options),document:{createElement:()=>{throw new Error("Use Obsidian createEl helpers");}},URL,AbortController,TextEncoder,performance,crypto:require('node:crypto').webcrypto});
 (async()=>{
   const plugin=new moduleObject.exports.default();
   await plugin.onload();
@@ -78,6 +80,15 @@ vm.runInNewContext(fs.readFileSync(process.argv[2],'utf8'),{module:moduleObject,
   const ctx={sourcePath:query.path,docId:'smoke',addChild:c=>{children.push(c);c.load();},getSectionInfo:()=>({lineStart:0,lineEnd:0,text:contents.get(query.path)})};
   await plugin.processors['qualitative-query']('What defines a conflict?',el,ctx);
   await new Promise(r=>setTimeout(r,60));
+  assert.doesNotMatch(el.textContent,/0 local matches|No matching/,'An answer was given before the vault was listed');
+  listed = true;
+  for (const file of [source, query]) callbacks.get('create')?.(file);
+  // A note written before the scan reaches it, in the first second.
+  whenLaidOut?.();
+  contents.set(source.path,'# Conflict\n\nA conflict is a clash of incompatible goals.\n\nA conflict written in the first second.');
+  source.stat.mtime++; callbacks.get('modify')(source);
+  await new Promise(r=>setTimeout(r,700));
+  assert.match(el.textContent,/first second/);
   assert.match(el.textContent,/key|provider|configure/i);
   assert.equal(requests.length,0);
   // A store install has no sibling worker file. Exercise the worker carried in main.js.
@@ -102,13 +113,19 @@ vm.runInNewContext(fs.readFileSync(process.argv[2],'utf8'),{module:moduleObject,
   await plugin.processors['qualitative-query']('What defines a conflict?',connectedEl,ctx);
   await new Promise(r=>setTimeout(r,100));
   assert.match(connectedEl.textContent,/incompatible goals/);
+  assert.equal(requests.length,0,'Text was sent before the reader decided');
+  assert.match(connectedEl.textContent,/2 passages not judged by Jev/);
+  connectedEl.querySelector('[data-qq-action="send"]').click();
+  await new Promise(r=>setTimeout(r,900));
   assert.ok(requests.length>0);
+  assert.match(connectedEl.textContent,/Jev score/);
   assert.equal(requests.at(-1).url,'https://api.typesafe.ai/v1/systemone');
   contents.set(source.path,'# Conflict\n\nA conflict is a revised definition of incompatible goals.');
   source.stat.mtime++;
   callbacks.get('modify')(source);
   await new Promise(r=>setTimeout(r,700));
   assert.match(connectedEl.textContent,/revised definition/);
+  assert.equal(requests.length,1,"An edit sent text without a press");
   assert.equal(plugin.settings.provider,undefined);
   assert.equal(plugin.settings.endpoint,undefined);
   assert.equal(plugin.settings.embeddedModelDir,undefined);
@@ -122,7 +139,7 @@ vm.runInNewContext(fs.readFileSync(process.argv[2],'utf8'),{module:moduleObject,
   await new Promise(r=>setTimeout(r,700));
   assert.equal(plugin.index.blocks.length,0);
   assert.doesNotMatch(connectedEl.textContent,/revised definition/);
-  assert.equal(plugin.indexError,'');
+  assert.deepEqual([...plugin.index.unreadable],[]);
   plugin.unload(); children.forEach(c=>c.unload());
   console.log('Bundled plugin smoke passed: startup, no-key guard, hosted rendering, live source refresh, legacy-settings migration, Jev-only transport, unload. Embedded worker executes from main.js with real model weights. All transport mocked.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -19,6 +19,7 @@ declare const require: (name:string)=>any;
   const candidates=await plugin.retrieve(spec.question,plugin.engine.getBlocks(),plugin.settings.candidateLimit);
   // Scoring criteria stay unchanged. Capture every score, not just the display slice.
   const result:QueryResult=await plugin.engine.run({...spec,limit:1000},plugin.settings.candidateLimit,1000,0);
+  if(result.offer)throw Error(`Open the question and press Check for all ${result.offer.passages.length} passages that are left; a capture needs every score.`);
   if(result.selection!=='jev')throw Error('Jev scoring did not complete; no successful capture recorded.');
   const threshold=spec.threshold??plugin.settings.threshold;
   const selected=result.judgements.filter(j=>j.score>=threshold).slice(0,spec.limit??plugin.settings.resultLimit);

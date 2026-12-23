@@ -1,70 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Notice, TFile, type App } from "obsidian";
-import { QueryView, type QueryViewHost } from "../src/query-view";
-import { parseMarkdown } from "../src/markdown";
-import { DEFAULT_SETTINGS } from "../src/settings";
-import type { JevRanker } from "../src/jev";
-import { engine } from "./helpers";
-import { installObsidianDom } from "./dom";
+import { Notice, type TFile } from "obsidian";
+import { FENCE, open, QUERY, settle } from "./open-question";
+import type { Review } from "../src/manual-selection";
+import { clearNet, net } from "./wire";
 
-installObsidianDom();
-const QUERY = "Queries/Solitude.md";
-const makeFile = (path: string): TFile => new (TFile as unknown as new (path: string) => TFile)(path);
-const FENCE = "question: What is solitude?\nmode: generic\nthreshold: 0.5";
-const settle = async () => { for (let turn = 0; turn < 40; turn++) await new Promise(resolve => setTimeout(resolve)); };
-
-/** A vault, a stand-in for Jev that scores a passage by the number it ends with, and one open question. */
-function open(notes: Record<string, string>, { jev = true, fence = FENCE } = {}) {
-  const contents = new Map(Object.entries({ [QUERY]: "# Solitude\n", ...notes }));
-  const files = new Map([...contents.keys()].map(path => [path, makeFile(path)]));
-  let hold: Promise<void> | undefined, fault: Error | undefined;
-  const process = async (file: TFile, update: (text: string) => string) => {
-    await hold;
-    if (fault) throw fault;
-    contents.set(file.path, update(contents.get(file.path)!));
-  };
-  const read = async (file: TFile) => contents.get(file.path)!;
-  const created: string[] = [];
-  const app = {
-    vault: { getAbstractFileByPath: (path: string) => files.get(path) ?? (path === "Baked queries" ? {} : null), read, cachedRead: read, process,
-      create: async (path: string, text: string) => { created.push(text); contents.set(path, text); const file = makeFile(path); files.set(path, file); return file; } },
-    metadataCache: { getFileCache: (file: TFile) => ({ blocks: Object.fromEntries([...contents.get(file.path)!.matchAll(/\^(\S+)$/gm)].map(match => [match[1], {}])) }), on: () => ({}), offref() {} },
-    fileManager: { generateMarkdownLink: (file: TFile, _from: string, id: string) => `[[${file.path}${id}]]` },
-    workspace: { getLeaf: () => ({ openFile: async () => {} }) },
-  } as unknown as App;
-  const ranked = vi.fn(async (_question: string, passage: string) => ({ answers: { relevant: { noul: Number(/0?\.\d+/.exec(passage)?.[0] ?? 0) } } }));
-  const client = jev ? { rank: ranked } as unknown as JevRanker : null;
-  const parsed = new Map<string, { text: string; blocks: ReturnType<typeof parseMarkdown> }>();
-  const blocksForPath = (path: string) => {
-    const text = contents.get(path) ?? "";
-    if (parsed.get(path)?.text !== text) parsed.set(path, { text, blocks: parseMarkdown(path, text) });
-    return parsed.get(path)!.blocks;
-  };
-  const sources = () => [...contents.keys()].filter(path => path.startsWith("Notes/")).flatMap(blocksForPath);
-  const host: QueryViewHost = {
-    app, settings: { ...DEFAULT_SETTINGS }, client, indexError: "", clientError: "", stopped: false, views: new Set(), autoViews: new Map(),
-    index: { whenReady: async () => {}, blocksForPath, get blocks() { return sources(); } } as unknown as QueryViewHost["index"],
-    engine: engine(client, sources),
-    writeChoices: (file, update) => process(file, update),
-  };
-  const mount = () => { const el = document.body.appendChild(document.createElement("div")); const view = new QueryView(host, el, QUERY, fence); view.load(); return { view, el }; };
-  const { view, el } = mount();
-  const rows = () => Array.from(el.querySelectorAll<HTMLElement>(".qq-result")).filter(row => !row.closest(".qq-below"));
-  const press = (passage: string, action: string) => rows().find(row => row.textContent!.includes(passage))!.querySelector<HTMLElement>(`[data-qq-action="${action}"]`)!;
-  const button = (text: string) => Array.from(el.querySelectorAll<HTMLElement>("button")).find(value => value.textContent === text && !value.closest("[hidden]"));
-  return {
-    view, el, host, contents, created, ranked, mount, rows, press, button,
-    words: () => rows().map(row => row.querySelector(".qq-source-content")!.textContent!.replace(/ solitude.*/, "")),
-    removed: () => Array.from(el.querySelectorAll(".qq-removed:not([hidden]) .qq-removed-passage")).map(row => row.textContent!),
-    note: () => contents.get(QUERY)!,
-    holdWrites: () => { let release!: () => void; hold = new Promise(resolve => { release = resolve; }); return () => { hold = undefined; release(); }; },
-    failWrites: (error?: Error) => { fault = error; },
-    refresh: async () => { view.invalidate(); await view.refresh(); },
-  };
-}
 const notes = { "Notes/A.md": "Alpha solitude .9\n\nBravo solitude .8\n\nCharlie solitude .7", "Notes/B.md": "Delta solitude .6\n\nEcho solitude .1\n\nFoxtrot solitude .2" };
-beforeEach(() => { document.body.replaceChildren(); (Notice as unknown as { shown: string[] }).shown = []; });
+beforeEach(() => { document.body.replaceChildren(); clearNet(); (Notice as unknown as { shown: string[] }).shown = []; });
 afterEach(() => { vi.restoreAllMocks(); });
 
 for (const jev of [true, false]) describe(jev ? "with Jev scores" : "with local matches", () => {
@@ -80,6 +22,62 @@ for (const jev of [true, false]) describe(jev ? "with Jev scores" : "with local 
     v.button("Save passages")!.click(); await settle();
     const saved = [...v.created[0].matchAll(/!\[\[(.*?)#\^(.*?)\]\]/g)].map(([, path, id]) => v.contents.get(path)!.split("\n").find(line => line.endsWith(`^${id}`))!.replace(/ (is|solitude).*/, ""));
     expect(saved).toEqual([before[0], before[3], before[2]].map(words => words.split(" ")[0]));
+  });
+});
+
+describe("a passage that is edited after Jev read it", () => {
+  const limited = { fence: `${FENCE}\nlimit: 2` }, corrected = notes["Notes/A.md"].replace("Alpha solitude", "Alpha teh solitude"), fixed = corrected.replace("teh", "the");
+  /** Scores of an earlier session for these words and no others, and what is stored since. */
+  const only = (text: string) => { const stored = new Map<string, unknown>(); return { stored, cache: { get: async () => undefined, set: async (key: string, value: unknown) => { stored.set(key, value); }, getMany: async (keys: string[]) => new Map(keys.flatMap(key => { const { passage, changed } = JSON.parse(key); return stored.has(key) ? [[key, stored.get(key)] as const] : !changed && text.split("\n\n").includes(passage) ? [[key, { score: Number(/\.\d/.exec(passage)![0]), contribution: "other", scores: {} }] as const] : []; })) } as never }; };
+  it("stays where it was, marked, and is saved so", async () => {
+    const { cache } = only(corrected), v = open({ "Notes/A.md": corrected }, { ...limited, cache }); await settle(); expect(v.words()).toEqual(["Alpha teh", "Bravo"]);
+    await v.edit("Notes/A.md", fixed); await settle(); expect(v.words()).toEqual(["Alpha the", "Bravo"]);
+    expect(v.rows()[0].textContent).toContain("Jev score 0.90 · changed since Jev read it"); expect(v.rows()[1].textContent).not.toContain("changed since");
+    expect(v.el.querySelector(".qq-send:not([hidden]) summary")!.textContent).toBe("1 passage changed since Jev read it · Check more");
+    v.button("Save passages")!.click(); await settle(); expect(v.created[0].match(/!\[\[/g)).toHaveLength(2); expect(v.created[0]).toContain("Changed since Jev read it:\n\n![[Notes/A.md"); expect(v.created[0]).toContain("1 of the passages below changed after Jev read it, and is marked"); expect(v.created[0]).not.toContain("had not judged");
+  });
+  it("stays also after many edits, when its new words match worse, and when Obsidian starts again", async () => {
+    const { cache } = only(corrected), v = open({ "Notes/A.md": corrected }, { ...limited, cache }); await settle();
+    let text = corrected; for (const [from, to] of [["teh", "the"], ["solitude .9", "state .9"], ["Alpha", "Alfa"]]) { text = text.replace(from, to); await v.edit("Notes/A.md", text); await settle(); }
+    expect(v.rows()[0].textContent).toContain("Alfa the state .9"); expect(v.rows()[0].textContent).toContain("changed since"); v.view.unload();
+    const again = open({ "Notes/A.md": fixed.replace("Alpha", "Alpha") }, { ...limited, cache }); await settle(); expect(again.words()).toEqual(["Alpha the", "Bravo"]);
+  });
+  it("keeps the place the reader gave it, among other edits in the same note, and after a new start", async () => {
+    const { cache } = only(corrected), v = open({ "Notes/A.md": corrected }, { ...limited, cache }); await settle(); v.press("Alpha", "Move down").click(); await settle(); expect(v.words()).toEqual(["Bravo", "Alpha teh"]);
+    await v.edit("Notes/A.md", fixed); await settle(); expect(v.words()).toEqual(["Bravo", "Alpha the"]); v.view.unload();
+    const again = open({ "Notes/A.md": fixed, [QUERY]: v.note() }, { ...limited, cache }); await settle(); expect(again.words()).toEqual(["Bravo", "Alpha the"]);
+    await again.edit("Notes/A.md", fixed.replace("Bravo", "Brave")); await settle(); expect(again.words()).toEqual(["Brave", "Alpha the"]);
+    again.press("Alpha", "Move up").click(); await settle(); expect(again.words()).toEqual(["Alpha the", "Brave"]);
+    expect(JSON.parse(decodeURIComponent(/review: (.*?) -->/.exec(again.note())![1])).order).toHaveLength(2);
+  });
+  it("keeps the place the reader gave it after a new start, also beside a new passage of the same note", async () => {
+    const { cache } = only(corrected), three = { fence: `${FENCE}\nlimit: 3`, cache }, v = open({ "Notes/A.md": corrected }, three); await settle(); v.press("Alpha", "Move down").click(); await settle(); expect(v.words()).toEqual(["Bravo", "Alpha teh", "Charlie"]);
+    await v.edit("Notes/A.md", fixed); await settle(); v.view.unload();
+    const again = open({ "Notes/A.md": `${fixed}\n\nDelta solitude .9`, [QUERY]: v.note() }, { ...three, fence: `${FENCE}\nlimit: 4` }); await settle(); expect(again.words()).toEqual(["Bravo", "Alpha the", "Charlie", "Delta"]);
+  });
+  it("keeps the place the reader gave it when it is checked after a new start, also behind better new passages", async () => {
+    const { cache } = only(corrected), three = { fence: `${FENCE}\nlimit: 3`, cache }, v = open({ "Notes/A.md": corrected }, three); await settle(); v.press("Alpha", "Move down").click(); await settle(); v.view.unload();
+    const better = Array.from({ length: 4 }, (_, i) => `New${i} solitude .99`).join("\n\n"), again = open({ "Notes/A.md": corrected, [QUERY]: v.note() }, three); await settle();
+    await again.edit("Notes/A.md", fixed); await settle(); again.view.unload();
+    const third = open({ "Notes/A.md": fixed, "Notes/N.md": better, [QUERY]: v.note() }, three); await settle(); expect(third.words().slice(0, 2)).toEqual(["Bravo", "Alpha the"]);
+    await new Promise(resolve => setTimeout(resolve, 600)); third.el.querySelector<HTMLElement>('[data-qq-action="send"]')!.click(); await settle(); await new Promise(resolve => setTimeout(resolve, 600)); await settle();
+    expect(third.rows().map(row => row.textContent).join()).not.toContain("changed since"); expect(third.words().slice(0, 2)).toEqual(["Bravo", "Alpha the"]); third.view.unload();
+    const fourth = open({ "Notes/A.md": fixed, "Notes/N.md": better, [QUERY]: third.note() }, three); await settle(); expect(fourth.words().slice(0, 2)).toEqual(["Bravo", "Alpha the"]);
+  });
+  it("keeps its place before the list that holds it, when that matches better after the edit", async () => {
+    const list = "- parent item\n  - child solitude solitude\n\nBravo solitude", v = open({ "Notes/A.md": list }, { jev: false }); await settle();
+    const placed = () => v.rows().map(row => /parent/.test(row.querySelector(".qq-source-content")!.textContent!.split("\n")[0]) && row.querySelector<HTMLElement>(".qq-source-content")!.textContent!.includes("child") ? row.querySelector(".qq-source-content")!.textContent : "Bravo");
+    const child = v.rows().findIndex(row => row.textContent!.includes("child")); v.rows()[child].querySelector<HTMLElement>(`[data-qq-action="Move ${child ? "up" : "down"}"]`)!.click(); await settle();
+    const before = (await v.host.engine.run({ question: "What is solitude?", folder: "", contextPaths: [], criteria: { mode: "generic" } }, 10, 10, .5)).candidates.find(({ kind }) => kind === "list")!.id, count = placed().length;
+    await v.edit("Notes/A.md", list.replace("parent item", "parent solitude solitude solitude item").replace("child solitude solitude", "child solitude and other words here solitude")); await settle();
+    const after = await v.host.engine.run({ question: "What is solitude?", folder: "", contextPaths: [], criteria: { mode: "generic" } }, 10, 10, .5);
+    expect(after.candidates.find(({ kind }) => kind === "list")!.id).not.toBe(before); // Left alone, the list would win.
+    expect(placed()).toHaveLength(count); expect((v.view as unknown as { current: { review: Review } }).current.review.result.judgements.map(({ candidate }) => candidate.id)).toContain(before);
+  });
+  it("leaves the list when it is gone, and is a new passage when other words take its place", async () => {
+    const { cache } = only(corrected), v = open({ "Notes/A.md": corrected }, { ...limited, cache }); await settle();
+    await v.edit("Notes/A.md", corrected.replace("Alpha teh solitude .9", "Quite different words with solitude")); await settle();
+    expect(v.words()).toEqual(["Bravo", "Charlie"]); await v.edit("Notes/A.md", "Charlie solitude .7"); await settle(); expect(v.words()).toEqual(["Charlie"]);
   });
 });
 
@@ -167,9 +165,8 @@ describe("the reader's actions", () => {
   });
   it("ask nothing of Jev", async () => {
     const v = open(notes); await settle();
-    const asked = v.ranked.mock.calls.length;
     v.press("Alpha", "remove").click(); v.press("Delta", "Move up").click(); await settle();
-    expect(v.ranked).toHaveBeenCalledTimes(asked);
+    expect(net.wire).toEqual([]);
   });
   it("reach another view of the same note", async () => {
     const v = open(notes), other = v.mount(); await settle();
@@ -224,17 +221,17 @@ describe("a pointer that stays still", () => {
 describe("an update that fails", () => {
   it("keeps the passages, says why, and offers to try again", async () => {
     const v = open(notes); await settle();
-    v.host.indexError = "Could not read a note.";
+    const run = vi.spyOn(v.host.engine, "run").mockRejectedValue(new Error("Could not read a note."));
     await v.refresh();
     v.press("Bravo", "remove").click(); await settle();
     expect(v.words()).toEqual(["Alpha", "Charlie", "Delta"]);
     expect(v.el.querySelector(".qq-stale:not([hidden])")!.textContent).toContain("Not updated. Could not read a note.");
-    v.host.indexError = "";
+    run.mockRestore();
     v.button("Try again")!.click(); await settle();
     expect(v.el.querySelector(".qq-stale:not([hidden])")).toBeNull();
   });
   it("shows only the error when there was nothing yet", async () => {
-    const v = open(notes); v.host.indexError = "Could not read a note."; await settle();
+    const v = open(notes); vi.spyOn(v.host.engine, "run").mockRejectedValue(new Error("Could not read a note.")); await settle();
     expect(v.rows()).toEqual([]);
     expect(v.el.textContent).toContain("Could not read a note.");
     expect(v.button("Try again")).toBeUndefined();

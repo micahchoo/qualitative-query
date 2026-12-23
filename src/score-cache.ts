@@ -17,13 +17,21 @@ const SCHEMA_VERSION = 1 as const;
 const HASH_PATTERN = /^[0-9a-f]{64}$/;
 const CONTRIBUTIONS = new Set<Contribution>(["definition", "condition", "distinction", "other"]);
 
+/** Some saved scores could not be read. Those that could are in `found`. */
+export class ScoresUnreadable extends Error {
+  constructor(readonly found: Map<string, CachedScore>, cause: unknown) { super(cause instanceof Error ? cause.message : String(cause)); }
+}
+/** Scores held in memory while the store takes none: enough for the largest limit. */
+const MAX_FALLBACK = 10_000;
+
 /** Disk-backed LRU. Transactions touch individual scores, never a million-entry JSON snapshot. */
 export class ScoreCache {
   private readonly maxEntries: number;
   private readonly onError?: (error: unknown) => void;
-  private readonly ready: Promise<IDBDatabase | undefined>;
+  private ready: Promise<IDBDatabase | undefined>;
   private operations: Promise<void> = Promise.resolve();
   private closed = false;
+  private readonly name: string;
   // Only failed writes need an in-memory fallback; normal scores remain in IndexedDB.
   private readonly fallback = new Map<string, CachedScore>();
 
@@ -31,7 +39,8 @@ export class ScoreCache {
     const normalized = typeof options === "number" ? { maxEntries: options } : options;
     this.maxEntries = Number.isInteger(normalized.maxEntries) && normalized.maxEntries! > 0 ? normalized.maxEntries! : MAX_SCORE_CACHE_ENTRIES;
     this.onError = normalized.onError;
-    this.ready = this.initialize(normalized.databaseName ?? "qualitative-query-scores-v2");
+    this.name = normalized.databaseName ?? "qualitative-query-scores-v2";
+    this.ready = this.initialize();
   }
 
   async get(key: string): Promise<CachedScore | undefined> { return (await this.getMany([key])).get(key); }
@@ -41,17 +50,17 @@ export class ScoreCache {
       const unique = [...new Set(keys)];
       const hashes = await Promise.all(unique.map(hashKey));
       const result = new Map<string, CachedScore>();
-      const db = await this.ready;
+      let fault: { cause: unknown } | undefined;
       // Bound each transaction so cache hits do not monopolize the renderer.
       for (let offset = 0; offset < unique.length; offset += 256) {
         const batch = hashes.slice(offset, offset + 256);
-        if (db) try {
-          const tx = db.transaction(["scores", "meta"], "readwrite");
+        try {
+          const tx = await this.begin();
           const done = transactionDone(tx);
           const store = tx.objectStore("scores"), meta = tx.objectStore("meta");
-          const stateRequest = request<CacheState>(meta.get("state"));
+          const stateRequest = request<CacheState | undefined>(meta.get("state"));
           const rows = await Promise.all(batch.map(hash => request<StoredScore | undefined>(store.get(hash))));
-          const state = await stateRequest;
+          const state = await stateRequest ?? { count: rows.filter(Boolean).length, clock: 0 };
           rows.forEach((entry, i) => {
             const value = entry && validateScore(entry.value);
             if (entry && value) {
@@ -60,12 +69,13 @@ export class ScoreCache {
             }
           });
           meta.put(state, "state"); await done;
-        } catch (error) { this.report(error); }
+        } catch (error) { fault = { cause: error }; this.report(error); }
         batch.forEach((hash, i) => {
           const value = this.fallback.get(hash);
           if (value) result.set(unique[offset + i], cloneScore(value));
         });
       }
+      if (fault && result.size < unique.length) throw new ScoresUnreadable(result, fault.cause);
       return result;
     });
   }
@@ -75,14 +85,12 @@ export class ScoreCache {
       const hash = await hashKey(key);
       const checked = validateScore(value);
       if (!checked) throw new TypeError("Cannot persist an invalid score.");
-      const db = await this.ready;
       try {
-        if (!db) throw new Error("Persistent score cache is unavailable.");
-        await this.writeRows(db, [{ hash, value: checked }]);
+        await this.writeRows([{ hash, value: checked }]);
         this.fallback.delete(hash);
       } catch (error) {
         this.fallback.delete(hash); this.fallback.set(hash, checked);
-        while (this.fallback.size > 512) this.fallback.delete(this.fallback.keys().next().value!);
+        while (this.fallback.size > MAX_FALLBACK) this.fallback.delete(this.fallback.keys().next().value!);
         this.report(error);
       }
     });
@@ -92,11 +100,18 @@ export class ScoreCache {
   async flush(): Promise<void> { await this.ready; await this.operations; }
   async close(): Promise<void> { this.closed = true; await this.flush(); (await this.ready)?.close(); this.fallback.clear(); }
 
-  private async initialize(name: string): Promise<IDBDatabase | undefined> {
-    let db: IDBDatabase;
-    try {
-      db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const open = indexedDB.open(name, 1);
+  /** The system can close a database under us. The scores are still there, so open it again. */
+  private async begin(): Promise<IDBTransaction> {
+    const stores = ["scores", "meta"], db = await this.ready;
+    if (db) try { return db.transaction(stores, "readwrite"); } catch { /* Closed. */ }
+    const opened = await this.openDatabase();
+    this.ready = Promise.resolve(opened);
+    return opened.transaction(stores, "readwrite");
+  }
+
+  private async openDatabase(): Promise<IDBDatabase> {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const open = indexedDB.open(this.name, 1);
         open.onupgradeneeded = () => {
           open.result.createObjectStore("scores", { keyPath: "hash" }).createIndex("accessed", "accessed");
           open.result.createObjectStore("meta").put({ count: 0, clock: 0 }, "state");
@@ -105,8 +120,13 @@ export class ScoreCache {
         open.onerror = () => reject(open.error ?? new Error("Could not open score cache."));
         open.onblocked = () => this.report(new Error("Score cache upgrade is blocked by another Obsidian window."));
       });
-      db.onversionchange = () => db.close();
-    } catch (error) { this.report(error); return undefined; }
+    db.onversionchange = () => db.close();
+    return db;
+  }
+
+  private async initialize(): Promise<IDBDatabase | undefined> {
+    let db: IDBDatabase;
+    try { db = await this.openDatabase(); } catch (error) { this.report(error); return undefined; }
     try {
       const tx = db.transaction("meta", "readonly");
       const done = transactionDone(tx);
@@ -122,7 +142,7 @@ export class ScoreCache {
               if (isSerializedEntry(entry)) return true;
               this.report(new Error("Ignoring invalid legacy score entry.")); return false;
             });
-            await this.writeRows(db, batch, true);
+            await this.writeRows(batch, true, db);
           }
         }
         const mark = db.transaction("meta", "readwrite");
@@ -133,12 +153,12 @@ export class ScoreCache {
     return db;
   }
 
-  private async writeRows(db: IDBDatabase, rows: SerializedEntry[], onlyMissing = false): Promise<void> {
-    const tx = db.transaction(["scores", "meta"], "readwrite");
+  private async writeRows(rows: SerializedEntry[], onlyMissing = false, db?: IDBDatabase): Promise<void> {
+    const tx = db ? db.transaction(["scores", "meta"], "readwrite") : await this.begin();
     const done = transactionDone(tx);
     const store = tx.objectStore("scores"), meta = tx.objectStore("meta");
     try {
-      const state = await request<CacheState>(meta.get("state"));
+      const state = await request<CacheState | undefined>(meta.get("state")) ?? { count: 0, clock: 0 };
       for (const row of rows) {
         const previous = await request<StoredScore | undefined>(store.get(row.hash));
         if (previous && onlyMissing) continue;
@@ -173,10 +193,10 @@ export class ScoreCache {
   }
 }
 
-function request<T = unknown>(value: IDBRequest): Promise<T> {
+export function request<T = unknown>(value: IDBRequest): Promise<T> {
   return new Promise((resolve, reject) => { value.onsuccess = () => resolve(value.result as T); value.onerror = () => reject(value.error ?? new Error("Score cache request failed.")); });
 }
-function transactionDone(tx: IDBTransaction): Promise<void> {
+export function transactionDone(tx: IDBTransaction): Promise<void> {
   const done = new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(tx.error ?? new Error("Score cache transaction aborted."));
@@ -187,7 +207,7 @@ function transactionDone(tx: IDBTransaction): Promise<void> {
   return done;
 }
 
-async function hashKey(key: string): Promise<string> {
+export async function hashKey(key: string): Promise<string> {
   const subtle = window.crypto?.subtle;
   if (!subtle) throw new Error("Web Crypto SHA-256 is unavailable.");
   const bytes = await subtle.digest("SHA-256", new TextEncoder().encode(key));

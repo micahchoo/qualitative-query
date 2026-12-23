@@ -9,11 +9,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { JevClient } from "../src/jev";
-import { PassageBatcher } from "../src/batch";
-import type { QueryCriteria } from "../src/types";
-
-// The batcher schedules its flush on the window timer that Obsidian provides.
-((globalThis as { window?: unknown }).window ??= globalThis);
+import type { Offer, QueryCriteria } from "../src/types";
 
 interface CapturedCandidate { id: string; rank: number; path: string; text: string }
 interface CapturedJudgement { score: number; contribution: string; candidate: { id: string } }
@@ -39,15 +35,6 @@ const baseline = new Map(capture.judgements.map(judgement => [judgement.candidat
 const passages = capture.candidates.filter(candidate => baseline.has(candidate.id)).slice(0, sample);
 if (!passages.length) throw new Error("The capture holds no scored candidates.");
 
-const score = (answers: { answers: Record<string, { noul?: number; choice?: string }> }): number => {
-  const values = capture.spec.criteria.mode === "generic"
-    ? [answers.answers.relevant?.noul]
-    : [answers.answers.definition?.noul, answers.answers.condition?.noul, answers.answers.distinction?.noul];
-  const numbers = values.filter((value): value is number => typeof value === "number");
-  if (!numbers.length) throw new Error(`Jev returned no usable score: ${JSON.stringify(answers).slice(0, 200)}`);
-  return Math.max(...numbers);
-};
-
 const spearman = (pairs: Array<[number, number]>): number => {
   const rank = (values: number[]): number[] => {
     const order = values.map((value, index) => ({ value, index })).sort((a, b) => b.value - a.value);
@@ -68,24 +55,22 @@ const baselineTop = topIds(new Map(passages.map(passage => [passage.id, baseline
 const report: Record<string, unknown>[] = [];
 
 for (const size of sizes) {
-  const client = new JevClient(apiKey, capture.model);
-  const batcher = new PassageBatcher(client, size);
+  const client = new JevClient(apiKey, capture.model, size);
+  const { question, criteria } = capture.spec;
+  const offer: Offer = { question, asked: { question, criteria, contextPaths: [] }, context: "", model: capture.model, batchSize: size, passages: passages.map(({ id, path, text }) => ({ key: id, path, text })) };
   const scores = new Map<string, number>();
-  let requests = 0, inputTokens = 0;
-  const hooks = { onRequest: (info: { inputTokens: number }) => { requests++; inputTokens += info.inputTokens; } };
+  let requests = 0, inputTokens = 0, next = 0;
   const started = Date.now();
-  // Sixteen passages in flight per request slot, the same shape the plugin runs.
-  const queue = [...passages];
-  const workers = Array.from({ length: 16 * size }, async () => {
-    while (queue.length) {
-      const passage = queue.shift();
-      if (!passage) return;
-      scores.set(passage.id, score(await batcher.rank(capture.spec.question, passage.text, capture.spec.criteria, "", hooks)));
+  // Six requests at one time, as in the plugin.
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    while (next < offer.passages.length) {
+      const request = offer.passages.slice(next, next += size), answer = await client.ask(offer, request);
+      if (answer.invalid) throw answer.invalid;
+      requests++; inputTokens += answer.inputTokens;
+      for (const [id, { score }] of answer.scores) scores.set(id, score);
     }
-  });
-  await Promise.all(workers);
+  }));
   const elapsed = (Date.now() - started) / 1000;
-  batcher.dispose();
 
   const pairs = passages.map(passage => [baseline.get(passage.id)!, scores.get(passage.id)!] as [number, number]);
   const drift = pairs.map(([before, after]) => Math.abs(before - after));

@@ -1,324 +1,171 @@
 import "fake-indexeddb/auto";
+import { recognize } from "../src/edited";
 import { parseMarkdown } from "../src/markdown";
 import { describe, expect, it, vi } from "vitest";
-import { engine as makeEngine } from "./helpers";
-import type { Block, QuerySpec } from "../src/types";
+import { ScoresUnreadable, type ScoreCache } from "../src/score-cache";
+import { engine as makeEngine, JEV } from "./helpers";
+import type { Block, Candidate, Contribution, QuerySpec, Score } from "../src/types";
 
 const block = (id: string, path: string, text: string): Block => ({ id, path, lineStart: 1, lineEnd: 1, text, searchText: text, kind: "paragraph", headingPath: [] });
-const spec: QuerySpec = { question: "What defines conflict?", folder: "Queries", contextPaths: ["context.md"], criteria: { mode: "default" } };
+const spec: QuerySpec = { question: "What defines conflict?", folder: "Queries", contextPaths: [], criteria: { mode: "generic" } };
+const score = (value: number, contribution: Contribution = "other"): Score => ({ score: value, contribution, scores: {} });
+/** Saved scores: what an earlier check stored, by the text that Jev read. */
+const saved = (of: (passage: string, key: { context: string; question: string }) => Score | undefined) => {
+  const value = (key: string) => { const named = JSON.parse(key); return typeof named.passage === "string" ? of(named.passage, named) : undefined; };
+  return { get: async (key: string) => value(key), set: vi.fn(async () => {}) } as unknown as ScoreCache;
+};
+const conflicts = (count: number) => Array.from({ length: count }, (_, i) => block(`passage-${i}`, `note-${i}.md`, `Conflict evidence ${i}.`));
 
 describe("query engine", () => {
-  it("keeps the corpus vault-wide while passing explicit context to Jev", async () => {
-    const rank = vi.fn().mockResolvedValue({ answers: { definition: { noul: 0.8 }, condition: { noul: 0.2 }, distinction: { noul: 0.1 }, contribution: { choice: "definition" } } });
-    const client = { rank } as any;
+  it("searches the whole vault, and puts explicit context in the offer", async () => {
     const corpus = [block("a", "a.md", "A conflict is a disagreement."), block("b", "b.md", "Conflict has conditions.")];
-    const engine = makeEngine(client, () => corpus, (path) => path === "context.md" ? [block("ctx", path, "In this project conflict means a design disagreement.")] : []);
-    const progress = vi.fn();
-    const result = await engine.run(spec, 10, 10, 0.4, progress);
-    expect(progress.mock.calls).toEqual([[0, 2], [1, 2], [2, 2]]);
+    const result = await makeEngine(JEV, () => corpus, path => path === "context.md" ? [block("ctx", path, "In this project conflict means a design disagreement.")] : []).run({ ...spec, contextPaths: ["context.md"] }, 10, 10, 0.4);
     expect(result.status).toBe("ready");
-    expect(rank).toHaveBeenCalledWith(expect.any(String), expect.any(String), expect.anything(), expect.stringContaining("design disagreement"), expect.objectContaining({ onThrottle: expect.any(Function), onRequest: expect.any(Function) }), expect.any(AbortSignal));
-    expect(rank).toHaveBeenCalledTimes(2);
+    expect(result.offer).toMatchObject({ context: "In this project conflict means a design disagreement.", model: JEV.model, batchSize: 1, asked: { question: spec.question, criteria: spec.criteria, contextPaths: ["context.md"] } });
+    expect(result.offer!.passages.map(({ path, text }) => [path, text]).sort()).toEqual([["a.md", "A conflict is a disagreement."], ["b.md", "Conflict has conditions."]]);
   });
-
-  it("reports API failures instead of presenting an empty qualitative view", async () => {
-    const client = { rank: vi.fn().mockRejectedValue(new Error("Jev request failed (401).")) } as any;
-    const engine = makeEngine(client, () => [block("a", "a.md", "A conflict is a disagreement.")]);
-    await expect(engine.run({ ...spec, contextPaths: [] }, 10, 10, 0.4)).rejects.toThrow("401");
+  it("shares scores for identical text, offers it once, and keeps the different places", async () => {
+    const corpus = [block("a", "a.md", "same conflict passage"), block("b", "b.md", "same conflict passage")];
+    const result = await makeEngine(JEV, () => corpus, undefined, "", saved(() => score(.8))).run(spec, 10, 10, 0.4);
+    expect(result.judgements.map(item => item.candidate.path).sort()).toEqual(["a.md", "b.md"]); expect(result.offer).toBeUndefined();
+    const waiting = await makeEngine(JEV, () => corpus).run(spec, 10, 10, 0.4);
+    expect(waiting.offer!.passages).toHaveLength(1); expect(waiting.stats!.unjudged).toBe(2);
   });
-
-  it("shares scores for identical text while preserving different source locations", async () => {
-    const rank = vi.fn().mockResolvedValue({ answers: { relevant: { noul: 0.8 } } });
-    const engine = makeEngine({ rank } as any, () => [block("a", "a.md", "same conflict passage"), block("b", "b.md", "same conflict passage")]);
-    const result = await engine.run({ ...spec, criteria: { mode: "generic" }, contextPaths: [] }, 10, 10, 0.4);
-    expect(result.judgements.map((item) => item.candidate.path).sort()).toEqual(["a.md", "b.md"]);
-    expect(rank).toHaveBeenCalledTimes(1);
-  });
-
-  it("invalidates judgement cache when context content changes", async () => {
-    const rank = vi.fn().mockResolvedValue({ answers: { relevant: { noul: 0.8 } } });
+  it("does not use a score that was given beside other context", async () => {
     let context = "The first meaning.";
-    const engine = makeEngine({ rank } as any, () => [block("a", "a.md", "conflict definition")], () => [block("context", "context.md", context)]);
-    const generic = { ...spec, criteria: { mode: "generic" as const }, contextPaths: ["context.md"] };
-    await engine.run(generic, 10, 10, 0.4);
+    const cache = saved((_passage, key) => key.context === "The first meaning." ? score(.8) : undefined);
+    const engine = makeEngine(JEV, () => [block("a", "a.md", "conflict definition")], () => [block("context", "context.md", context)], "", cache), asked = { ...spec, contextPaths: ["context.md"] };
+    expect((await engine.run(asked, 10, 10, 0.4)).offer).toBeUndefined();
     context = "The edited meaning.";
-    await engine.run(generic, 10, 10, 0.4);
-    expect(rank).toHaveBeenCalledTimes(2);
-    expect(rank.mock.calls[1][3]).toContain("edited meaning");
+    expect((await engine.run(asked, 10, 10, 0.4)).offer!.context).toBe("The edited meaning.");
   });
-
-  it("returns the current candidate when reusing a cached judgement", async () => {
-    const rank = vi.fn().mockResolvedValue({ answers: { relevant: { noul: 0.8 } } });
-    let corpus = [block("a", "a.md", "conflict definition")];
-    const engine = makeEngine({ rank } as any, () => corpus);
-    const generic = { ...spec, criteria: { mode: "generic" as const }, contextPaths: [] };
-    await engine.run(generic, 10, 10, 0.4);
-    const replacement = block("a", "a.md", "conflict definition");
-    corpus = [replacement];
-    const result = await engine.run(generic, 10, 10, 0.4);
-    expect(result.judgements[0].candidate.path).toBe(replacement.path);
-    expect(result.judgements[0].candidate.text).toBe(replacement.text);
-    expect(rank).toHaveBeenCalledTimes(1);
-  });
-
   it("orders default contributions before score order", async () => {
-    const rank = vi.fn().mockImplementation(async (_q: string, passage: string) => ({ answers: {
-      definition: { noul: passage.includes("condition") ? 0.99 : 0.2 },
-      condition: { noul: passage.includes("condition") ? 0.2 : 0.9 },
-      distinction: { noul: 0.1 }, contribution: { choice: passage.includes("condition") ? "condition" : "definition" },
-    } }));
-    const engine = makeEngine({ rank } as any, () => [block("c", "c.md", "condition conflict"), block("d", "d.md", "definition conflict")]);
-    const result = await engine.run(spec, 10, 10, 0.05);
-    expect(result.judgements.map((item) => item.contribution)).toEqual(["definition", "condition"]);
+    const cache = saved(passage => passage.includes("condition") ? score(.99, "condition") : score(.9, "definition"));
+    const result = await makeEngine(JEV, () => [block("c", "c.md", "condition conflict"), block("d", "d.md", "definition conflict")], undefined, "", cache).run({ ...spec, criteria: { mode: "default" } }, 10, 10, 0.05);
+    expect(result.judgements.map(item => item.contribution)).toEqual(["definition", "condition"]);
   });
-
-  it("rejects malformed model responses instead of returning empty", async () => {
-    const engine = makeEngine({ rank: vi.fn().mockResolvedValue({ answers: {} }) } as any, () => [block("a", "a.md", "conflict definition")]);
-    await expect(engine.run({ ...spec, contextPaths: [] }, 10, 10, 0.4)).rejects.toThrow(/invalid score/);
-  });
-
   it("deduplicates overlapping parent and child ranges", async () => {
-    const rank = vi.fn().mockResolvedValue({ answers: { relevant: { noul: 0.8 } } });
-    const parent = block("parent", "a.md", "conflict parent\nchild text"); parent.lineStart = 1; parent.lineEnd = 3;
-    const child = block("child", "a.md", "conflict child"); child.lineStart = 2; child.lineEnd = 3;
-    const result = await makeEngine({ rank } as any, () => [parent, child]).run({ ...spec, criteria: { mode: "generic" }, contextPaths: [] }, 10, 10, 0.4);
-    expect(result.candidates).toHaveLength(1);
-    expect(result.candidates[0].id).toBe("child");
+    const parent = { ...block("parent", "a.md", "conflict parent\nchild text"), lineEnd: 3 }, child = { ...block("child", "a.md", "conflict child"), lineStart: 2, lineEnd: 3 };
+    expect((await makeEngine(JEV, () => [parent, child]).run(spec, 10, 10, 0.4)).candidates.map(({ id }) => id)).toEqual(["child"]);
   });
-
-  it("allows concurrent query views to complete independently", async () => {
-    const rank = vi.fn().mockResolvedValue({ answers: { relevant: { noul: 0.8 } } });
-    const engine = makeEngine({ rank } as any, () => [block("a", "a.md", "conflict definition")]);
-    const one = engine.run({ ...spec, question: "conflict" , criteria: { mode: "generic" }, contextPaths: [] }, 10, 10, 0.4);
-    const two = engine.run({ ...spec, question: "definition", criteria: { mode: "generic" }, contextPaths: [] }, 10, 10, 0.4);
-    await expect(Promise.all([one, two])).resolves.toHaveLength(2);
-    expect(rank).toHaveBeenCalledTimes(2);
-  });
-
-  it("does not publish a request invalidated by a source refresh", async () => {
-    let resolve!: (value: unknown) => void;
-    const rank = vi.fn().mockReturnValue(new Promise((done) => { resolve = done; }));
-    const engine = makeEngine({ rank } as any, () => [block("a", "a.md", "conflict definition")]);
-    const stale = engine.run({ ...spec, criteria: { mode: "generic" }, contextPaths: [] }, 10, 10, 0.4);
-    await vi.waitFor(() => expect(rank).toHaveBeenCalled());
-    engine.invalidate();
-    resolve({ answers: { relevant: { noul: 0.9 } } });
-    await expect(stale).rejects.toThrow(/superseded/);
+  it("stops when its view has gone", async () => {
+    const gone = new AbortController(), run = makeEngine(JEV, () => conflicts(3)).run(spec, 10, 10, 0.4, gone.signal);
+    gone.abort(); await expect(run).rejects.toThrow(/cancelled/);
   });
 });
 
-it("reuses persisted scores after engine restart and invalidates changed passages", async () => {
-  const { ScoreCache } = await import('../src/score-cache');
-  let saved: string | null = null;
-  const storage = { read: async () => saved, write: async (value: string) => { saved = value; } };
-  const rank = vi.fn().mockResolvedValue({ answers: { relevant: { noul: 0.9 } } });
-  let corpus = [block('a', 'a.md', 'collective conflict resolution')];
-  const query = { ...spec, contextPaths: [], criteria: { mode: 'generic' as const } };
-  const first = makeEngine({ rank }, () => corpus, () => [], 'jev-v1', new ScoreCache(storage));
-  await first.run(query, 12, 8, 0.45); first.dispose();
-  const second = makeEngine({ rank }, () => corpus, () => [], 'jev-v1', new ScoreCache(storage));
-  expect((await second.run(query, 12, 8, 0.45)).judgements).toHaveLength(1);
-  expect(rank).toHaveBeenCalledTimes(1);
-  corpus = [block('a', 'a.md', 'collective conflict resolution revised')];
-  await second.run(query, 12, 8, 0.45);
-  expect(rank).toHaveBeenCalledTimes(2);
+it("reuses saved scores after a restart, and not for changed passages", async () => {
+  const { ScoreCache } = await import("../src/score-cache");
+  let corpus = [block("a", "a.md", "collective conflict resolution")];
+  const cache = () => new ScoreCache({ read: async () => null }, { databaseName: "engine-restart" });
+  const first = await makeEngine(JEV, () => corpus, undefined, "jev-v1", cache()).run(spec, 12, 8, 0.45);
+  await cache().set(first.offer!.passages[0].key, score(.9));
+  const second = makeEngine(JEV, () => corpus, undefined, "jev-v1", cache()), again = await second.run(spec, 12, 8, 0.45);
+  expect(again.judgements).toHaveLength(1); expect(again.offer).toBeUndefined();
+  corpus = [block("a", "a.md", "collective conflict resolution revised")];
+  expect((await second.run(spec, 12, 8, 0.45)).offer!.passages).toHaveLength(1);
 });
 
-it("skips oversized model inputs without losing other results", async () => {
-  const rank = vi.fn().mockImplementation(async (_q: string, passage: string) => {
-    if (passage.includes('oversized')) throw Object.assign(new Error('too many tokens'), {code:'INPUT_TOO_LARGE'});
-    return {answers:{relevant:{noul:0.9}}};
-  });
-  const engine = makeEngine({rank}, () => [block('a','a.md','conflict oversized'),block('b','b.md','conflict definition')]);
-  const result = await engine.run({...spec,contextPaths:[],criteria:{mode:'generic'}},12,8,0.45);
-  expect(result.judgements).toHaveLength(1);
-  expect(result.warning).toContain('model input limit');
+it("leaves out passages that are too long, and shows them as matches", async () => {
+  const result = await makeEngine(JEV, () => [block("a", "a.md", `conflict ${"long ".repeat(5000)}`), block("b", "b.md", "conflict definition")], undefined, "", saved(() => score(.9))).run(spec, 12, 8, 0.45);
+  expect(result.judgements.map(value => [value.candidate.id, value.unjudged])).toEqual([["b", undefined], ["a", true]]);
+  expect(result.warning).toContain("1 passage is too long for Jev to judge"); expect(result.offer).toBeUndefined(); expect(result.stats).toMatchObject({ checked: 1, skipped: 1, unjudged: 0 });
 });
 
 it("shows local retrieval without a key and does not apply Jev probability thresholds", async () => {
-  const blocks = parseMarkdown("source.md", "Mediation resolves conflict.");
-  const engine = makeEngine(null, () => blocks);
-  const result = await engine.run({question:"conflict",folder:"Queries",contextPaths:[],criteria:{mode:"default"}},12,8,1);
-  expect(result.status).toBe("ready");
-  expect(result.selection).toBe("local");
-  expect(result.judgements).toHaveLength(1);
-  expect(result.judgements[0].contribution).toBe("other");
-  expect(result.warning).toContain("Jev API key");
+  const result = await makeEngine(null, () => parseMarkdown("source.md", "Mediation resolves conflict.")).run({ ...spec, question: "conflict" }, 12, 8, 1);
+  expect(result).toMatchObject({ status: "ready", selection: "local" }); expect(result.offer).toBeUndefined();
+  expect(result.judgements).toHaveLength(1); expect(result.warning).toContain("Jev API key");
 });
 
-it("evaluates a thousand candidates without widening the displayed result limit", async () => {
-  const corpus = Array.from({ length: 1000 }, (_, i) => block(`passage-${i}`, `note-${i}.md`, `Conflict evidence ${i}.`));
-  const rank = vi.fn().mockResolvedValue({ answers: { relevant: { noul: 0.9 } } });
-  const engine = makeEngine({ rank }, () => corpus);
-  const progress = vi.fn();
-  const result = await engine.run({ ...spec, contextPaths: [], criteria: { mode: "generic" }, limit: 6 }, 1000, 8, 0.5, progress);
-  expect(result.candidates).toHaveLength(1000);
-  expect(rank).toHaveBeenCalledTimes(1000);
-  expect(result.judgements).toHaveLength(6);
-  expect(progress).toHaveBeenLastCalledWith(1000, 1000);
+it("offers a thousand candidates without widening the displayed result limit", async () => {
+  const result = await makeEngine(JEV, () => conflicts(1000)).run({ ...spec, limit: 6 }, 1000, 8, 0.5);
+  expect(result.candidates).toHaveLength(1000); expect(result.offer!.passages).toHaveLength(1000); expect(result.judgements).toHaveLength(6);
 });
 
-it("revisits an earlier thousand-candidate query after other queries and a restart without rescoring", async () => {
+it("offers the best local match first", async () => {
+  const corpus = conflicts(40), retrieval = () => ({ candidates: corpus.map((b, i) => ({ ...b, lexicalScore: i })) });
+  const result = await makeEngine(JEV, () => corpus, undefined, "", undefined, retrieval).run(spec, 1000, 6, .5);
+  expect(result.offer!.passages.map(({ text }) => text)).toEqual(corpus.map(({ text }) => text).reverse());
+});
+
+it("takes in the answers that came since, without a new search, and stops offering what has one or is on its way", async () => {
+  const retrieve = vi.fn(() => ({ candidates: conflicts(4).map((b, i): Candidate => ({ ...b, lexicalScore: 4 - i })) })), checks = { answers: new Map<string, Score>(), underWay: new Map<string, string>(), refused: new Map<string, number>() };
+  const result = await makeEngine(JEV, () => conflicts(4), undefined, "", undefined, retrieve, checks).run(spec, 10, 10, .5);
+  const [first, second, third] = result.offer!.passages;
+  checks.answers.set(first.key, score(.1)); checks.answers.set(second.key, score(.9)); checks.underWay.set(third.key, "q");
+  const next = result.update!();
+  expect(next.judgements.map(({ candidate, unjudged }) => [candidate.id, unjudged])).toEqual([["passage-1", undefined], ["passage-2", true], ["passage-3", true]]);
+  expect(next.belowThreshold!.map(({ candidate }) => candidate.id)).toEqual(["passage-0"]);
+  expect(next.offer!.passages.map(({ text }) => text)).toEqual(["Conflict evidence 3."]); expect(next.stats).toMatchObject({ checked: 2, passed: 1, unjudged: 2 });
+  expect(retrieve).toHaveBeenCalledTimes(1);
+});
+
+it("uses a score wherever its text moves, and not after a heading, a rule or the model changed", async () => {
   const { ScoreCache } = await import("../src/score-cache");
-  const storage = { read: async () => null };
-  const options = { databaseName: "navigation-thousand-candidates" };
-  const corpus = Array.from({length:1000},(_,i)=>block(`retained-${i}`,`retained-${i}.md`,`Conflict evidence ${i}.`));
-  const rank = vi.fn().mockResolvedValue({answers:{relevant:{noul:0.9}}});
-  const firstCache = new ScoreCache(storage,options);
-  const engine = makeEngine({rank},()=>corpus,()=>[],"cache-scale-test",firstCache);
-  const query = {...spec,contextPaths:[],criteria:{mode:"generic" as const}};
-  for (const question of ["Conflict first", "Conflict second", "Conflict third"]) await engine.run({...query,question},1000,6,0.5);
-  expect(rank).toHaveBeenCalledTimes(3000);
-  engine.dispose(); await firstCache.close();
-  const restoredCache = new ScoreCache(storage,options);
-  const restored = makeEngine({rank},()=>corpus,()=>[],"cache-scale-test",restoredCache);
-  const result = await restored.run({...query,question:"Conflict first"},1000,6,0.5);
-  expect(result.judgements).toHaveLength(6);
-  expect(rank).toHaveBeenCalledTimes(3000);
-  restored.dispose();await restoredCache.close();
-});
-
-it("starts 16 requests in retrieval order, reduces concurrency on throttling, and publishes before completion", async () => {
-  const corpus = Array.from({length:40},(_,i)=>block(String(i),`${40-i}.md`,`conflict ${i}`));
-  const pending: Array<() => void> = [];
-  let active = 0, peak = 0;
-  const rank = vi.fn((_q, _p, _c, _ctx, hooks: { onThrottle?: () => void }) => new Promise<any>(resolve => {
-    active++; peak = Math.max(peak, active);
-    pending.push(() => { active--; resolve({answers:{relevant:{noul:.8}}}); });
-  }));
-  const retrieval = () => ({ candidates: corpus.map((b,i)=>({...b,lexicalScore:40-i})) });
-  const engine = makeEngine({rank},()=>corpus,()=>[],"",undefined,retrieval);
-  const partial = vi.fn();
-  const run = engine.run({...spec,contextPaths:[],criteria:{mode:"generic"}},1000,6,.5,undefined,partial);
-  await vi.waitFor(()=>expect(rank).toHaveBeenCalledTimes(16));
-  expect(rank.mock.calls.map(c=>c[1])).toEqual(corpus.slice(0,16).map(b=>b.text));
-  rank.mock.calls[0][4].onThrottle!();
-  pending.shift()!();
-  await vi.waitFor(()=>expect(partial).toHaveBeenCalled());
-  expect(rank).toHaveBeenCalledTimes(16);
-  for(let i=0;i<7;i++) pending.shift()!();
-  await new Promise(resolve=>setTimeout(resolve,10));
-  expect(rank).toHaveBeenCalledTimes(16); // eight remain; reduced cap is eight
-  pending.shift()!();
-  await vi.waitFor(()=>expect(rank).toHaveBeenCalledTimes(17));
-  while(rank.mock.calls.length<40 || pending.length){
-    pending.splice(0).forEach(done=>done());
-    await new Promise(resolve=>setTimeout(resolve,1));
-  }
-  const result = await run;
-  expect(peak).toBe(16);
-  expect(result.judgements).toHaveLength(6);
-});
-
-it("holds enough passages in flight to fill a batching client's requests", async () => {
-  const corpus = Array.from({length:200},(_,i)=>block(String(i),`${200-i}.md`,`conflict ${i}`));
-  let active = 0, peak = 0;
-  const rank = vi.fn(() => new Promise<any>(resolve => {
-    active++; peak = Math.max(peak, active);
-    window.setTimeout(() => { active--; resolve({answers:{relevant:{noul:.8}}}); }, 0);
-  }));
-  const retrieval = () => ({ candidates: corpus.map((b,i)=>({...b,lexicalScore:200-i})) });
-  const engine = makeEngine({rank, batchSize: 4},()=>corpus,()=>[],"",undefined,retrieval);
-  await engine.run({...spec,contextPaths:[],criteria:{mode:"generic"}},200,6,.5);
-  expect(peak).toBe(64); // sixteen requests of four passages
-});
-
-it("reuses persisted content after moves but rescoring follows heading, rubric, and model changes", async () => {
-  const {ScoreCache}=await import('../src/score-cache');
-  const cache = new ScoreCache({read:async()=>null},{databaseName:'content-moves'});
-  const rank=vi.fn().mockResolvedValue({answers:{relevant:{noul:.9}}});
-  let corpus=[block('old','old.md','conflict evidence')];
-  const query={...spec,contextPaths:[],criteria:{mode:'generic' as const}};
-  await makeEngine({rank},()=>corpus,()=>[],'model-a',cache).run(query,1000,6,.5);
-  corpus=[{...block('new','new.md','conflict evidence'),lineStart:50,lineEnd:50}];
-  const engine=makeEngine({rank},()=>corpus,()=>[],'model-a',cache);
-  expect((await engine.run(query,1000,6,.5)).judgements[0].candidate.path).toBe('new.md');
-  expect(rank).toHaveBeenCalledTimes(1);
-  corpus[0].headingPath=['Changed meaning'];
-  await engine.run(query,1000,6,.5);
-  await engine.run({...query,criteria:{mode:'generic',instructions:'Different rubric'}},1000,6,.5);
-  await makeEngine({rank},()=>corpus,()=>[],'model-b',cache).run(query,1000,6,.5);
-  expect(rank).toHaveBeenCalledTimes(4);
+  const cache = new ScoreCache({ read: async () => null }, { databaseName: "content-moves" });
+  let corpus = [block("old", "old.md", "conflict evidence")];
+  const on = (model: string) => makeEngine(JEV, () => corpus, undefined, model, cache);
+  await cache.set((await on("model-a").run(spec, 1000, 6, .5)).offer!.passages[0].key, score(.9));
+  corpus = [{ ...block("new", "new.md", "conflict evidence"), lineStart: 50, lineEnd: 50 }];
+  const moved = await on("model-a").run(spec, 1000, 6, .5); expect(moved.judgements[0].candidate.path).toBe("new.md"); expect(moved.offer).toBeUndefined();
+  expect((await on("model-b").run(spec, 1000, 6, .5)).offer).toBeDefined();
+  expect((await on("model-a").run({ ...spec, criteria: { mode: "generic", instructions: "Different rubric" } }, 1000, 6, .5)).offer).toBeDefined();
+  corpus[0].headingPath = ["Changed meaning"]; expect((await on("model-a").run(spec, 1000, 6, .5)).offer).toBeDefined();
   await cache.close();
 });
 
-it("promotes legacy location scores using batched lookups without API calls", async () => {
-  const value={score:.9,contribution:'other' as const,scores:{relevant:.9}};
-  const stored=new Map<string,typeof value>();
-  const getMany=vi.fn(async(keys:string[])=>new Map(keys.flatMap(key=>{
-    if(JSON.parse(key).candidate)return [[key,value] as const];
-    return stored.has(key)?[[key,stored.get(key)!] as const]:[];
-  })));
-  const cache={get:vi.fn(),getMany,set:vi.fn(async(key:string,v:typeof value)=>{stored.set(key,v);})};
-  const rank=vi.fn();
-  const corpus=[block('a','a.md','conflict evidence')];
-  const engine=makeEngine({rank},()=>corpus,()=>[],'old-namespace',cache);
-  const result=await engine.run({...spec,contextPaths:[],criteria:{mode:'generic'}},1000,6,.5);
-  expect(result.judgements).toHaveLength(1);
-  expect(rank).not.toHaveBeenCalled();expect(cache.get).not.toHaveBeenCalled();
-  expect(cache.set).toHaveBeenCalledTimes(1);
-  expect(JSON.parse([...stored.keys()][0])).toMatchObject({keyVersion:2,passage:'conflict evidence'});
+it("promotes legacy location scores using batched lookups", async () => {
+  const value = { score: .9, contribution: "other" as const, scores: { relevant: .9 } }, stored = new Map<string, typeof value>();
+  const getMany = vi.fn(async (keys: string[]) => new Map(keys.flatMap(key => JSON.parse(key).candidate ? [[key, value] as const] : stored.has(key) ? [[key, stored.get(key)!] as const] : [])));
+  const cache = { get: vi.fn(), getMany, set: vi.fn(async (key: string, v: typeof value) => { stored.set(key, v); }) };
+  const result = await makeEngine(JEV, () => [block("a", "a.md", "conflict evidence")], undefined, "old-namespace", cache).run(spec, 1000, 6, .5);
+  expect(result.judgements).toHaveLength(1); expect(result.offer).toBeUndefined();
+  expect(cache.get).not.toHaveBeenCalled(); expect(cache.set).toHaveBeenCalledTimes(1);
+  expect(JSON.parse([...stored.keys()][0])).toMatchObject({ keyVersion: 2, passage: "conflict evidence" });
 });
 
-it("preserves retrieval warnings through partial and final Jev results", async () => {
-  const corpus = [block("a", "a.md", "Conflict is a disagreement.")];
-  const engine = makeEngine({ rank: async () => ({ answers: { relevant: { noul: 0.9 } } }) },
-    () => corpus, () => [], "", undefined,
-    () => ({ candidates: corpus.map(candidate => ({ ...candidate, lexicalScore: 1 })), warning: "Keyword fallback for this question." }));
-  const partial = vi.fn();
-  const result = await engine.run({ ...spec, contextPaths: [], criteria: { mode: "generic" } }, 10, 6, 0.5, undefined, partial);
-  expect(result.warning).toBe("Keyword fallback for this question.");
-  expect(partial.mock.calls[0][0].warning).toContain("Keyword fallback for this question.");
+it("says in the offer that saved scores could not be read", async () => {
+  const cache = { get: vi.fn(), set: vi.fn(), getMany: async () => { throw new ScoresUnreadable(new Map(), new Error("closed")); } };
+  expect((await makeEngine(JEV, () => conflicts(2), undefined, "", cache as never).run(spec, 10, 6, .5)).offer).toMatchObject({ scoresUnread: true });
+});
+
+it("keeps the warning of local search", async () => {
+  const corpus = conflicts(1), retrieve = () => ({ candidates: corpus.map(candidate => ({ ...candidate, lexicalScore: 1 })), warning: "Keyword fallback for this question." });
+  expect((await makeEngine(JEV, () => corpus, undefined, "", saved(() => score(.9)), retrieve).run(spec, 10, 6, 0.5)).warning).toBe("Keyword fallback for this question.");
 });
 
 it("accounts for rejected scores and reuses them after lowering the threshold", async () => {
- const corpus = [block("a", "a.md", "Conflict one"), block("b", "b.md", "Conflict two")];
- const rank = vi.fn(async (_question: string, passage: string) => ({ answers: { relevant: { noul: passage.includes("one") ? 0.8 : 0.2 } } }));
- const engine = makeEngine({ rank }, () => corpus);
- const query = { ...spec, contextPaths: [], criteria: { mode: "generic" as const } };
- const first = await engine.run(query, 10, 6, 0.5);
- expect(first.stats).toMatchObject({ checked: 2, cached: 0, requested: 2, passed: 1, skipped: 0 });
- expect(first.belowThreshold?.map(j => j.score)).toEqual([0.2]); expect(first.judgements).toHaveLength(1);
- const second = await engine.run(query, 10, 6, 0.1);
- expect(second.stats).toMatchObject({ checked: 2, cached: 2, requested: 0, passed: 2 });
- expect(second.belowThreshold).toEqual([]); expect(rank).toHaveBeenCalledTimes(2);
-});
-it("counts shared requests separately and exposes all-rejected results", async () => {
- const corpus = [block("a", "a.md", "Conflict same"), block("b", "b.md", "Conflict same")];
- const rank = vi.fn(async () => ({ answers: { relevant: { noul: 0.1 } } }));
- const engine = makeEngine({ rank }, () => corpus);
- const result = await engine.run({ ...spec, contextPaths: [], criteria: { mode: "generic" } }, 10, 6, 0.5);
- expect(result.stats).toMatchObject({ checked: 2, requested: 1, shared: 1, passed: 0 });
- expect(result.status).toBe("empty"); expect(result.belowThreshold).toHaveLength(2);
+  const engine = makeEngine(JEV, () => [block("a", "a.md", "Conflict one"), block("b", "b.md", "Conflict two")], undefined, "", saved(passage => score(passage.includes("one") ? .8 : .2)));
+  const first = await engine.run(spec, 10, 6, 0.5);
+  expect(first.stats).toMatchObject({ checked: 2, passed: 1, skipped: 0 }); expect(first.belowThreshold?.map(j => j.score)).toEqual([0.2]); expect(first.judgements).toHaveLength(1);
+  const second = await engine.run(spec, 10, 6, 0.1);
+  expect(second.stats).toMatchObject({ checked: 2, passed: 2 }); expect(second.belowThreshold).toEqual([]);
+  const none = await engine.run(spec, 10, 6, 0.95); expect(none.status).toBe("empty"); expect(none.belowThreshold).toHaveLength(2);
 });
 
 it("deduplicates ordered context ranges with linear position work", async () => {
   let reads = 0;
   const context = Array.from({ length: 10_000 }, (_, i) => ({ ...block(String(i), "context.md", "x"), get lineStart() { reads++; return i * 2 + 1; }, lineEnd: i * 2 + 1 }));
-  const engine = makeEngine(null, () => [], () => context);
-  await engine.run({ ...spec, contextPaths: ["context.md"] }, 10, 10, 0.5);
+  await makeEngine(null, () => [], () => context).run({ ...spec, contextPaths: ["context.md"] }, 10, 10, 0.5);
   expect(reads).toBeLessThan(10_000 * 10);
 });
 
 it("keeps the original context overlap/span/tie behavior across disjoint ranges", async () => {
-  const context = [
-    { ...block("a", "context.md", "short"), lineStart: 1, lineEnd: 2 },
-    { ...block("b", "context.md", "parent"), lineStart: 1, lineEnd: 5 },
-    { ...block("c", "context.md", "child"), lineStart: 3, lineEnd: 4 },
-    { ...block("d", "context.md", "next"), lineStart: 8, lineEnd: 9 },
-    { ...block("e", "context.md", "equal-range duplicate"), lineStart: 8, lineEnd: 9 },
-  ];
-  const rank = vi.fn().mockResolvedValue({ answers: { relevant: { noul: 0.9 } } });
-  const engine = makeEngine({ rank }, () => [block("source", "source.md", "conflict")], () => context);
-  await engine.run({ ...spec, criteria: { mode: "generic" }, contextPaths: ["context.md"] }, 10, 10, 0.5);
-  expect(rank.mock.calls[0][3]).toBe("parent\n\nnext");
+  const at = (id: string, text: string, lineStart: number, lineEnd: number) => ({ ...block(id, "context.md", text), lineStart, lineEnd });
+  const context = [at("a", "short", 1, 2), at("b", "parent", 1, 5), at("c", "child", 3, 4), at("d", "next", 8, 9), at("e", "equal-range duplicate", 8, 9)];
+  expect((await makeEngine(JEV, () => [block("source", "source.md", "conflict")], () => context).run({ ...spec, contextPaths: ["context.md"] }, 10, 10, 0.5)).offer!.context).toBe("parent\n\nnext");
 });
 
 it("judges the overlapping passage the reader placed", async () => {
   const blocks = parseMarkdown("list.md", "- parent about solitude and solitude\n  - child solitude");
-  const client = { rank: vi.fn(async () => ({ answers: { relevant: { noul: .9 } } })) };
-  const child = blocks[1].id, asked = { question: "solitude", folder: "", contextPaths: [], criteria: { mode: "generic" as const } };
-  const run = (placed: string[]) => makeEngine(client as never, () => blocks).run(asked, 10, 5, .5, undefined, undefined, undefined, new Set(placed));
-  const other = blocks.find(block => block.id !== child)!.id;
-  for (const id of [child, other]) expect((await run([id])).judgements.map(value => value.candidate.id)).toEqual([id]);
+  const run = (placed: string[]) => makeEngine(JEV, () => blocks).run({ ...spec, question: "solitude" }, 10, 5, .5, undefined, new Set(placed));
+  for (const { id } of blocks) expect((await run([id])).judgements.map(value => value.candidate.id)).toEqual([id]);
+});
+
+it("keeps a judged list item in place when, after an edit, the list that holds it matches better", async () => {
+  const ask = { ...spec, question: "solitude" }, before = parseMarkdown("a.md", "- parent item\n  - child solitude solitude"), after = parseMarkdown("a.md", "- parent solitude solitude solitude\n  - child solitude, said otherwise");
+  const cache = () => saved(passage => /^- parent item\n {2}- child solitude solitude$/.test(passage) ? score(.9) : undefined), found = async (blocks: Block[]) => (await makeEngine(JEV, () => blocks, undefined, "", cache()).run(ask, 10, 10, .5)).judgements.map(({ candidate, changed }) => [candidate.lineStart, changed]);
+  expect(await found(before)).toEqual([[2, undefined]]); expect((await found(after))[0][0]).toBe(1);
+  recognize(before, after); after[0].before = undefined; expect(await found(after)).toEqual([[2, true]]);
 });

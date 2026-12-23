@@ -14,7 +14,7 @@ const blocks = parseMarkdown("source.md", "First passage.\n\nSecond passage.");
 const result: QueryResult = { status: "ready", candidates: [], judgements: blocks.map(candidate => ({ candidate: { ...candidate, lexicalScore: 1 }, score: 1, contribution: "other", scores: {} })) };
 const content = async (value: QueryResult) => {
   const review = await applyChoices({ included: [], removed: [], order: [] }, value, () => blocks);
-  return { spec, review, shown: visibleSelection(review.result.judgements, 0), settled: true };
+  return { spec, review, shown: visibleSelection(review.result.judgements, 0), settled: true, unreadable: [], sending: { underWay: 0 } };
 };
 const panel = () => {
   const owner = new Component(), container = document.body.appendChild(document.createElement("div"));

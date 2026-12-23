@@ -19,6 +19,28 @@ function vaultFor(files: FakeFile[], read: (file: FakeFile) => Promise<string> |
 }
 
 describe("vault index", () => {
+  it("is not ready before the vault was read, and a wait ends only after the newest scan", async () => {
+    const notes: FakeFile[] = [], first = deferred<string>();
+    const index = new VaultIndex(vaultFor(notes, note => note.path === "slow.md" ? first.promise : "Words."));
+    let ready = false;
+    const waiting = index.whenReady().then(() => { ready = true; });
+    await new Promise(resolve => setTimeout(resolve, 5));
+    expect([index.ready, ready]).toEqual([false, false]);
+    notes.push(file("slow.md", 1), file("b.md", 1));
+    const superseded = index.initialScan(); void index.whenReady();
+    const newest = index.initialScan();
+    first.resolve("Slow."); await superseded; await waiting; await newest;
+    expect(index.blocks.map(block => block.path).sort()).toEqual(["b.md", "slow.md"]);
+  });
+
+  it("does not answer from what an unreadable note said before", async () => {
+    const note = file("a.md", 1); let locked = false;
+    const index = new VaultIndex(vaultFor([note], () => { if (locked) throw new Error("EACCES"); return "Old words."; }));
+    await index.initialScan(); expect(index.blocks).toHaveLength(1);
+    locked = true; await index.indexFile(note as any);
+    expect(index.blocks).toEqual([]);
+  });
+
   it("does not let a deleted file's pending read reappear", async () => {
     const pending = deferred<string>();
     const note = file("a.md", 1);
@@ -37,28 +59,27 @@ describe("vault index", () => {
     index = new VaultIndex(vaultFor(files, async () => { if (when === "while it is read") gone(); throw new Error("ENOENT"); }));
     if (when === "before it is read") gone();
     await index.indexFile(note as any);
-    expect(index.unreadable).toBeUndefined();
+    expect(index.unreadable).toEqual([]);
     expect(index.blocks).toEqual([]);
   });
 
   it("reports a note it cannot read until that note is read or deleted, and no longer", async () => {
     const a = file("a.md", 1), b = file("b.md", 1), locked = new Set(["a.md", "b.md"]);
     const index = new VaultIndex(vaultFor([a, b], async current => { if (locked.has(current.path)) throw new Error("EACCES"); return "words"; }));
-    await expect(index.indexFile(a as any)).rejects.toThrow("EACCES");
-    await expect(index.indexFile(b as any)).rejects.toThrow("EACCES");
-    expect(index.unreadable).toBe("a.md");
+    await index.indexFile(a as any); await index.indexFile(b as any);
+    expect(index.unreadable).toEqual(["a.md", "b.md"]);
     index.remove("a.md");
-    expect(index.unreadable).toBe("b.md");
+    expect(index.unreadable).toEqual(["b.md"]);
     locked.clear();
-    await index.indexFile(b as any);
-    expect(index.unreadable).toBeUndefined();
+    await index.retryUnreadable();
+    expect(index.unreadable).toEqual([]);
   });
 
   it("reads the notes after one it cannot read, and still says so", async () => {
     const files = [file("a.md", 1), file("b.md", 1)];
     const index = new VaultIndex(vaultFor(files, async current => { if (current.path === "a.md") throw new Error("EACCES"); return "words"; }));
-    await expect(index.initialScan()).rejects.toThrow("EACCES");
-    expect(index.unreadable).toBe("a.md");
+    await index.initialScan();
+    expect(index.unreadable).toEqual(["a.md"]);
     expect(index.blocks.map(block => block.path)).toEqual(["b.md"]);
   });
 
@@ -151,4 +172,15 @@ it("reads a corpus containing more source passages than the JS argument limit", 
   expect(index.blocks).toHaveLength(150_000);
   expect(index.blocks.at(-1)?.lineStart).toBe(299_999);
   index.dispose();
+});
+
+it.each(["is written again", "is deleted and written again", "is renamed", "could not be read for a time"])("knows an edited passage again when its note %s", async how => {
+  const note = file("a.md", 1), files = [note]; let text = "Teh state.\n\nMore.", locked = false;
+  const index = new VaultIndex(vaultFor(files, () => { if (locked) throw new Error("EACCES"); return text; }));
+  await index.initialScan(); text = "The state.\n\nMore."; note.stat.mtime = 2;
+  if (how === "is deleted and written again") index.remove("a.md");
+  if (how === "is renamed") { note.path = "b.md"; index.remove("a.md", "b.md"); }
+  if (how === "could not be read for a time") { locked = true; await index.indexFile(note as any); locked = false; }
+  await index.indexFile(note as any);
+  expect(index.blocks.map(({ text, before }) => [text, before?.map(({ text }) => text)])).toEqual([["The state.", ["Teh state."]], ["More.", undefined]]);
 });

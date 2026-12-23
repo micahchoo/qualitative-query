@@ -2,8 +2,21 @@ export async function requestUrl(): Promise<never> { throw new Error("requestUrl
 export function parseYaml(value: string): Record<string, unknown> { return Object.fromEntries(value.split("\n").flatMap((line) => { const match = line.match(/^([\w-]+):\s*(.*)$/); return match ? [[match[1], match[2]]] : []; })); }
 export class Modal {}
 export class Notice { static shown: string[] = []; constructor(text: string) { Notice.shown.push(text); } }
-export class Setting {}
-export class PluginSettingTab {}
+/** Text fields and buttons, as real elements, so a test can type in them. */
+export class Setting {
+  readonly el: HTMLElement;
+  constructor(parent: HTMLElement) { this.el = parent.appendChild(parent.ownerDocument.createElement("div")); this.el.className = "setting-item"; }
+  setName(name: string): this { this.el.dataset.name = name; return this; }
+  setDesc(): this { return this; }
+  addButton(): this { return this; }
+  addText(use: (text: unknown) => void): this {
+    const inputEl = this.el.appendChild(this.el.ownerDocument.createElement("input"));
+    const text = { inputEl, getValue: () => inputEl.value, setPlaceholder: () => text, setValue: (value: string) => { inputEl.value = value; return text; }, onChange: (then: (value: string) => void) => { inputEl.addEventListener("input", () => then(inputEl.value)); return text; } };
+    use(text); return this;
+  }
+}
+export class Plugin { constructor(public app: unknown) {} }
+export class PluginSettingTab { containerEl = document.createElement("div"); hide(): void {} }
 export class TFile { constructor(public path: string) {} }
 export class Component {
   private children: Component[] = [];

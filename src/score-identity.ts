@@ -1,5 +1,5 @@
-import type { Block, Candidate, QueryCriteria, QuerySpec } from "./types";
-import { displayText } from "./markdown";
+import type { Block, Candidate, QuerySpec } from "./types";
+import { displayText, withoutBlockIds, withoutSavedIds } from "./markdown";
 
 /** Where every Jev request goes. Part of a score's identity: a score from one endpoint is not a score from another. */
 export const ENDPOINT = "https://api.typesafe.ai/v1/systemone";
@@ -8,7 +8,7 @@ export const ENDPOINT = "https://api.typesafe.ai/v1/systemone";
 export const SCORING_VERSION = "jev-v1";
 
 /**
- * What makes two scores the same score, and two passages batchable into one request.
+ * What makes two scores the same score.
  *
  * Until 2026-09-21 this was spread over four files: the version in main.ts, the endpoint
  * written once in settings.ts for the cache and again in jev.ts for the request, the key in
@@ -18,8 +18,13 @@ export const SCORING_VERSION = "jev-v1";
 
 /** The text Jev is shown for a passage: its heading path, then the passage. */
 export function modelText(block: Block): string {
-  const heading = block.headingPath.length ? `[Headings: ${block.headingPath.join(" > ")}]\n` : "";
-  return `${heading}${displayText(block)}`;
+  // Saving adds an ID after any space at the end of a line, so that space is not part of the text either.
+  return withHeadings(block, withoutBlockIds(displayText(block)).replace(/[ \t]+$/gm, ""));
+}
+/** The same text as 0.4.0 made it, block IDs included. Only for finding its scores. */
+export function oldModelText(block: Block): string { return withHeadings(block, displayText(block)); }
+function withHeadings(block: Block, text: string): string {
+  return `${block.headingPath.length ? `[Headings: ${block.headingPath.join(" > ")}]\n` : ""}${text}`;
 }
 
 /**
@@ -32,19 +37,38 @@ export function scoreNamespace(model: string, batchSize = 1): string {
 }
 
 /**
- * The persistent key of one judgement. `legacy` is the pre-keyVersion-2 shape, keyed by
- * location rather than text, read once so an old cache is promoted without rescoring.
- */
-export function scoreKey(namespace: string, spec: QuerySpec, candidate: Candidate, context: string, legacy = false): string {
-  const text = modelText(candidate);
-  return stable({ namespace, question: spec.question, criteria: spec.criteria, context,
-    ...(legacy ? { candidate: { id: candidate.id, path: candidate.path, lineStart: candidate.lineStart, lineEnd: candidate.lineEnd, headingPath: candidate.headingPath, text } }
-      : { passage: text, keyVersion: 2 }) });
+ * The persistent key of one judgement. */
+export function scoreKey(namespace: string, spec: QuerySpec, block: Block, context: string): string {
+  return textKey(namespace, spec, modelText(block), context);
+}
+/** Where the score of the older text of an edited passage is kept, by its present text. It is never taken for a score of that text. */
+export function changedKey(namespace: string, spec: QuerySpec, block: Block, context: string): string {
+  return textKey(namespace, spec, modelText(block), context, { changed: true });
+}
+function textKey(namespace: string, spec: QuerySpec, passage: string, context: string, more = {}): string {
+  return stable({ namespace, question: spec.question, criteria: spec.criteria, context, passage, keyVersion: 2, ...more });
 }
 
-/** Passages share a request only when their question, criteria and context are identical. */
-export function bucketKey(question: string, criteria: QueryCriteria, context: string): string {
-  return `${question}\u0000${JSON.stringify(criteria)}\u0000${context}`;
+/** 0.4.0 counted block IDs as text. These are ways the text may have read then: Save, or the reader, can have added IDs since. */
+export function textsBefore(text: string): string[] {
+  const ids = [...text.matchAll(/(?:^|[ \t])\^(qq-[A-Za-z0-9-]+)[ \t]*$/gm)].map(match => match[1]), ours = ids.filter(id => /^qq-[0-9a-f]{32}$/.test(id)), theirs = ids.filter(id => !ours.includes(id));
+  const texts = [text];
+  // Save put one space before its ID. Any more were in the note, and 0.4.0 counted them.
+  for (const exact of [false, true]) {
+    const without = (gone: string[]) => withoutSavedIds(text, id => gone.includes(id), exact);
+    texts.push(without(ours), without(ids), withoutBlockIds(text, exact));
+    // Which IDs 0.4.0 itself had added by then is not known, so every choice of them, while they are few.
+    if (theirs.length <= MAX_UNKNOWN_IDS) for (let mask = 1; mask < 2 ** theirs.length; mask++) texts.push(without([...ours, ...theirs.filter((_, i) => mask >> i & 1)]));
+  }
+  return [...new Set(texts)];
+}
+const MAX_UNKNOWN_IDS = 8;
+
+/** Keys 0.4.0 or older may have stored the same judgement under, for one reading of the context. The last form is keyed by location. */
+export function olderScoreKeys(namespace: string, spec: QuerySpec, candidate: Candidate, context: string): string[] {
+  const { id, path, lineStart, lineEnd, headingPath } = candidate;
+  return textsBefore(oldModelText(candidate)).flatMap(text => [textKey(namespace, spec, text, context),
+    stable({ namespace, question: spec.question, criteria: spec.criteria, context, candidate: { id, path, lineStart, lineEnd, headingPath, text } })]);
 }
 
 /** JSON with keys in a fixed order, so equal objects make equal keys. */
