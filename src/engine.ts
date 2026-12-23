@@ -1,5 +1,6 @@
 import type { Checks } from "./check";
 import { readContext, span, type ContextReader } from "./context";
+import { beforeMark, type Kept, type PrivateNotes } from "./private-notes";
 import { MAX_CANDIDATES, MAX_CONTEXT_CHARS } from "./limits";
 import { questionKey } from "./manual-selection";
 import { displayText } from "./markdown";
@@ -51,9 +52,12 @@ export class QueryEngine {
     private readonly namespace: string,
     private readonly scoreCache: (Pick<ScoreCache, "get" | "set"> & Partial<Pick<ScoreCache, "getMany">>) | undefined,
     private readonly checks: Pick<Checks, "answers" | "underWay" | "refused">,
+    /** What Jev may not read. Not optional: an engine that does not know would offer it. */
+    private readonly privacy: Pick<PrivateNotes, "passage" | "question">,
   ) {}
 
-  async run(spec: QuerySpec, candidateLimit: number, limit: number, threshold: number, signal?: AbortSignal, placed: ReadonlySet<string> = new Set()): Promise<QueryResult> {
+  /** `from` is the note that asks: a question in a private note is private. */
+  async run(spec: QuerySpec, candidateLimit: number, limit: number, threshold: number, signal?: AbortSignal, placed: ReadonlySet<string> = new Set(), from?: string): Promise<QueryResult> {
     checkSignal(signal);
     const { jev } = this, corpus = this.getBlocks(), windowLimit = Math.min(MAX_CANDIDATES, Math.max(1, candidateLimit));
     let context: string, oldContext: string;
@@ -63,17 +67,23 @@ export class QueryEngine {
     if (context.length > MAX_CONTEXT_CHARS) return { status: "error", candidates: [], judgements: [], error: `Selected context is ${context.length.toLocaleString()} characters; the limit is ${MAX_CONTEXT_CHARS.toLocaleString()}. Choose specific blocks or sections, or remove context notes.` };
     const retrieval = await this.retrieve(spec.question, corpus, windowLimit, signal);
     checkSignal(signal);
+    const closed = jev ? await this.privacy.question(spec, context, from === undefined ? [] : [from]) : undefined;
+    // `question` looked at every changed note, and nothing waits between that and these answers.
+    const keeps = (block: Block): Kept | undefined => this.privacy.passage(block.path, modelText(block));
+    const kept = new Map<string, Kept>();
+    if (jev) for (const block of [...retrieval.candidates, ...corpus.filter(({ before }) => before)]) { const why = keeps(block); if (why) kept.set(block.id, why); }
+    checkSignal(signal);
     let unread = false;
     const read = async (wanted: string[]) => { const { scores, complete } = await this.readScores(wanted); unread ||= !complete; return scores; };
     // An edited passage that was judged holds its place, though its new words may not match the question so well.
-    const edited = jev ? corpus.filter(block => block.before) : [], { known, changed } = await this.judgedBefore(spec, edited, context, read);
+    const edited = jev ? corpus.filter(block => block.before && !kept.has(block.id)) : [], { known, changed } = await this.judgedBefore(spec, edited, context, read);
     checkSignal(signal);
     const matched = new Set(retrieval.candidates.map(({ id }) => id)), shortlist = [...retrieval.candidates, ...edited.filter(({ id }) => changed.has(id) && !matched.has(id)).map(block => ({ ...block, lexicalScore: 0 }))];
     const candidates = dedupeCandidates(shortlist, new Set([...placed, ...known]));
     const facts = { searchable: corpus.length, shortlisted: shortlist.length, overlapRemoved: shortlist.length - candidates.length,
       windowLimit, truncated: retrieval.truncated ?? false, contextChars: context.length, threshold };
-    const none = { checked: 0, skipped: 0, unjudged: 0, changed: 0, passed: 0 };
-    if (!candidates.length) return { status: "empty", candidates, judgements: [], stats: { ...facts, ...none }, selection: jev ? "jev" : "local", warning: retrieval.warning };
+    const none = { checked: 0, skipped: 0, unjudged: 0, changed: 0, passed: 0, private: 0, privateNotes: 0, held: 0 };
+    if (!candidates.length) return { status: "empty", candidates, judgements: [], stats: { ...facts, ...none }, selection: jev ? "jev" : "local", closed, keeps, warning: retrieval.warning };
     const show = spec.limit ?? limit, within = (ranked: Judgement[]) => ({ judgements: ranked.slice(0, show), beyondLimit: ranked.slice(show) });
     const ranked = [...candidates].sort((a, b) => localScore(b) - localScore(a) || a.id.localeCompare(b.id));
     const localMatch = (candidate: Candidate): Judgement => ({ candidate, score: localScore(candidate), contribution: "other", scores: {} });
@@ -81,7 +91,8 @@ export class QueryEngine {
       warning: [retrieval.warning, "Local matches. Add a Jev API key in settings to select and order passages by how well they answer your question."].filter(Boolean).join(" ") };
 
     // From here on, a passage is its text: a text that stands in two notes is one passage to Jev, with one score.
-    const judgeable = candidates.filter(candidate => displayText(candidate).length <= MAX_PASSAGE_CHARS), skipped = candidates.length - judgeable.length;
+    const open = candidates.filter(({ id }) => !kept.has(id)), own = candidates.filter(({ id }) => kept.has(id)), marked = own.filter(({ id }) => kept.get(id)!.marked);
+    const judgeable = open.filter(candidate => displayText(candidate).length <= MAX_PASSAGE_CHARS), skipped = open.length - judgeable.length;
     const keys = new Map(judgeable.map(candidate => [candidate, scoreKey(this.namespace, spec, candidate, context)]));
     const stored = await read([...keys.values()]);
     checkSignal(signal);
@@ -91,30 +102,37 @@ export class QueryEngine {
       await this.scoreCache?.set(keys.get(candidate)!, score);
     }
     // Edited before a restart: what it said then is not known now, but its score was kept under what it says now.
-    const missing = judgeable.filter(candidate => !stored.has(keys.get(candidate)!) && !changed.has(candidate.id)), kept = await read(missing.map(candidate => changedKey(this.namespace, spec, candidate, context)));
-    for (const candidate of missing) { const score = kept.get(changedKey(this.namespace, spec, candidate, context)); if (score) changed.set(candidate.id, score); }
+    const missing = judgeable.filter(candidate => !stored.has(keys.get(candidate)!) && !changed.has(candidate.id)), older = await read(missing.map(candidate => changedKey(this.namespace, spec, candidate, context)));
+    for (const candidate of missing) { const score = older.get(changedKey(this.namespace, spec, candidate, context)); if (score) changed.set(candidate.id, score); }
+    checkSignal(signal);
+    // What Jev said about a private passage orders nothing. That it read the text is a fact the reader needs.
+    // The mark can stand in the passage itself, so it is also looked for as it read before that.
+    const names = new Map(own.map(candidate => [candidate, [...new Set([candidate, ...candidate.before ?? [], ...unmarked(candidate)].map(version => scoreKey(this.namespace, spec, version, context))), changedKey(this.namespace, spec, candidate, context)]]));
+    const said = await read([...names.values()].flat()), readBefore = new Set(own.filter(candidate => names.get(candidate)!.some(key => said.has(key) || this.checks.answers.has(key))).map(({ id }) => id));
     checkSignal(signal);
     const best = spec.criteria.mode === "default" ? (a: Judgement, b: Judgement) => CONTRIBUTION_ORDER[a.contribution] - CONTRIBUTION_ORDER[b.contribution] || byScore(a, b) : byScore;
     const question = questionKey(spec);
+    const unjudgedMatch = (candidate: Candidate): Judgement => ({ ...localMatch(candidate), ...(kept.has(candidate.id) ? { kept: kept.get(candidate.id)!, ...(readBefore.has(candidate.id) ? { readBefore: true } : {}) } : { unjudged: true }) });
     const build = (): QueryResult => {
       const accepted: Judgement[] = [], belowThreshold: Judgement[] = [], unjudged: Judgement[] = [], waiting = new Map<string, OfferedPassage>();
       let checked = 0, held = 0;
       for (const candidate of candidates) {
+        if (kept.has(candidate.id)) { unjudged.push(unjudgedMatch(candidate)); continue; }
         const key = keys.get(candidate), score = key === undefined ? undefined : this.checks.answers.get(key) ?? stored.get(key), older = score ? undefined : changed.get(candidate.id);
         if (score) { stored.set(key!, score); checked++; }
         if (score ?? older) ((score ?? older)!.score >= threshold ? accepted : belowThreshold).push({ ...(score ?? older)!, candidate, ...(older ? { changed: true } : {}) });
-        else unjudged.push({ ...localMatch(candidate), unjudged: true });
+        else unjudged.push(unjudgedMatch(candidate));
         if (score || key === undefined) continue;
         if (older) held++;
         if (!waiting.has(key) && !this.checks.underWay.has(key)) waiting.set(key, { key, path: candidate.path, text: modelText(candidate), ...(this.checks.refused.has(key) ? { alone: true } : {}) });
       }
-      const stats: QueryStats = { ...facts, checked, skipped, unjudged: candidates.length - checked - skipped, changed: held, passed: accepted.length };
+      const stats: QueryStats = { ...facts, checked, skipped, private: marked.length, privateNotes: new Set(marked.map(({ path }) => path)).size, held: own.length - marked.length, unjudged: open.length - checked - skipped, changed: held, passed: accepted.length };
       // What Jev refused goes last, the most refused at the end, so that it cannot stop the others again.
       const refusals = ({ key }: OfferedPassage) => this.checks.refused.get(key) ?? 0;
-      const offer: Offer | undefined = waiting.size ? { question, asked: { question: spec.question, criteria: spec.criteria, contextPaths: spec.contextPaths }, context, model: jev.model, batchSize: jev.batchSize, passages: [...waiting.values()].sort((a, b) => refusals(a) - refusals(b)), scoresUnread: unread } : undefined;
+      const offer: Offer | undefined = waiting.size && !closed ? { question, asked: { question: spec.question, criteria: spec.criteria, contextPaths: spec.contextPaths }, context, model: jev.model, batchSize: jev.batchSize, passages: [...waiting.values()].sort((a, b) => refusals(a) - refusals(b)), scoresUnread: unread } : undefined;
       const warning = [retrieval.warning, skipped && `${skipped} passage${skipped === 1 ? " is" : "s are"} too long for Jev to judge.`].filter(Boolean).join(" ") || undefined;
-      const found = { candidates, belowThreshold: belowThreshold.sort(byScore), stats, warning, offer, update: build };
-      if (!accepted.length && !belowThreshold.length) return { ...found, status: "ready", selection: "local", ...within(ranked.map(candidate => ({ ...localMatch(candidate), unjudged: true }))) };
+      const found = { candidates, belowThreshold: belowThreshold.sort(byScore), stats, warning, offer, closed, keeps, update: build };
+      if (!accepted.length && !belowThreshold.length) return { ...found, status: "ready", selection: "local", ...within(ranked.map(unjudgedMatch)) };
       // Something Jev did not judge is still a match to read, so only a complete check can come up empty.
       if (!accepted.length && !unjudged.length) return { ...found, status: "empty", selection: "jev", judgements: [], error: "No passages met the minimum score. Broaden the question or lower its threshold." };
       // Matches Jev has not judged follow the ones it has, so a check of a few passages never leaves less to read than no check.
@@ -175,5 +193,9 @@ export class QueryEngine {
 
 }
 
+function unmarked(block: Block): Block[] {
+  const headingPath = block.headingPath.map(heading => beforeMark(heading)[0] ?? heading), text = displayText(block), texts = beforeMark(text);
+  return texts.length || headingPath.some((heading, i) => heading !== block.headingPath[i]) ? [text, ...texts].map(text => ({ ...block, headingPath, text, renderText: undefined })) : [];
+}
 const localScore = (candidate: Candidate): number => candidate.retrievalScore ?? candidate.lexicalScore;
 const byScore = (a: Judgement, b: Judgement): number => b.score - a.score || a.candidate.id.localeCompare(b.candidate.id);

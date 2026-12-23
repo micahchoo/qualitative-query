@@ -27,6 +27,8 @@ export interface QueryViewHost {
   checks: Checks;
   /** Read again the notes that could not be read, then update every open question. */
   readAgain(): Promise<void>;
+  /** Write the private mark in this note. Says what was done, or why not. */
+  keepPrivate(path: string): Promise<string>;
   stopped: boolean;
   views: Set<QueryView>;
   autoViews: Map<string, QueryView>;
@@ -128,7 +130,7 @@ export class QueryView extends MarkdownRenderChild {
       const panel = this.openPanel(), { settings } = this.plugin;
       if (!this.current) panel.progress("Finding passages locally…");
       const placed = await placedIds(readChoices(text, spec), path => this.plugin.index.blocksForPath(path));
-      const result = await this.plugin.engine.run(spec, settings.candidateLimit, settings.resultLimit, spec.threshold ?? settings.threshold, run.signal, placed);
+      const result = await this.plugin.engine.run(spec, settings.candidateLimit, settings.resultLimit, spec.threshold ?? settings.threshold, run.signal, placed, file.path);
       if (!current()) return;
       await this.settle(result, spec, file, current);
       if (!current()) return;
@@ -159,7 +161,7 @@ export class QueryView extends MarkdownRenderChild {
     const sending = this.sending();
     this.panel?.sending(sending);
     if (this.toldOf && this.toldOf === sending.report && this.toldOf.over) {
-      this.panel?.announce(this.toldOf.reason ? `${this.toldOf.reason} Nothing more is sent.` : `The check is done. Jev judged ${count(this.toldOf.answered)}.`);
+      this.panel?.announce(this.toldOf.reason ? `${this.toldOf.reason} Nothing more is sent.` : `The check is done. Jev judged ${count(this.toldOf.answered)}.${this.toldOf.kept + this.toldOf.held ? ` ${count(this.toldOf.kept + this.toldOf.held)} did not go, because a note became private.` : ""}`);
       this.toldOf = undefined;
     }
     // The first look comes at once, so that no pane goes on offering what is being sent.
@@ -333,6 +335,7 @@ export class QueryView extends MarkdownRenderChild {
       const left = checks.underWayFor(question);
       this.panel?.announce(`Stopped. Nothing more is sent.${left ? ` ${count(left)} ${left === 1 ? "is" : "are"} already on the way to Jev.` : ""}`);
     },
+    keepPrivate: path => { void this.plugin.keepPrivate(path).then(text => { this.panel?.announce(text); new Notice(text); }); },
     readAgain: () => { void this.plugin.readAgain(); },
     remove: key => this.act(key, ({ review, shown }) => {
       const passage = shown[position(review, shown, key)];
@@ -395,7 +398,7 @@ export class QueryView extends MarkdownRenderChild {
       if (this.state.endSave()) void this.refresh();
     }
     const { unjudged = 0, skipped = 0, changed = 0 } = current.base.stats ?? {}, missed = unjudged + skipped - changed;
-    panel.saving(false, ["Saved.", missed && `The note says that ${missed} matches were not judged by Jev.`, current.shown.some(({ judgement }) => judgement.changed) && "The note marks what changed since Jev read it."].filter(Boolean).join(" "));
+    panel.saving(false, ["Saved.", missed && `The note says that ${missed} matches were not judged by Jev.`, current.shown.some(({ judgement }) => judgement.changed) && "The note marks what changed since Jev read it.", current.shown.some(({ judgement }) => judgement.kept) && "The note marks the passages that do not go to Jev."].filter(Boolean).join(" "));
     new Notice("Passages saved. Open a source note’s backlinks to see the connection.");
     await this.plugin.app.workspace.getLeaf(true).openFile(file, { state: { mode: "preview" } });
   }

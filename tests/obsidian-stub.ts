@@ -1,6 +1,7 @@
 export async function requestUrl(): Promise<never> { throw new Error("requestUrl is unavailable in unit tests"); }
 export function parseYaml(value: string): Record<string, unknown> { return Object.fromEntries(value.split("\n").flatMap((line) => { const match = line.match(/^([\w-]+):\s*(.*)$/); return match ? [[match[1], match[2]]] : []; })); }
 export class Modal {}
+export class MarkdownView {}
 export class Notice { static shown: string[] = []; constructor(text: string) { Notice.shown.push(text); } }
 /** Text fields and buttons, as real elements, so a test can type in them. */
 export class Setting {
@@ -17,7 +18,7 @@ export class Setting {
 }
 export class Plugin { constructor(public app: unknown) {} }
 export class PluginSettingTab { containerEl = document.createElement("div"); hide(): void {} }
-export class TFile { constructor(public path: string) {} }
+export class TFile { stat = { mtime: 1 }; constructor(public path: string) {} get extension(): string { return this.path?.split(".").pop() ?? ""; } }
 export class Component {
   private children: Component[] = [];
   private cleanups: Array<() => void> = [];

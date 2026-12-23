@@ -71,7 +71,8 @@ captureQualitativePipeline({
 ```
 
 The helper currently supports one query fence and no YAML frontmatter.
-It requires Jev selection and can send uncached passages to Jev.
+It sends nothing. Check every passage in the question first, because it requires Jev selection.
+It makes no capture of a question that has something private in it, and leaves private passages out.
 It reads plugin settings selectively and does not export credentials.
 The `eval` command can return before capture finishes. Check the output file and handle promise errors.
 

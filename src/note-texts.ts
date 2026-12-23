@@ -15,9 +15,17 @@ export class NoteTexts {
 
   typed(path: string, text: string): void { this.typing.set(path, { text: plain(text), at: performance.now() }); }
 
-  /** The saved text, and the typed text when it differs. */
-  async read(file: TFile): Promise<string[]> {
-    const saved = await this.app.vault.cachedRead(file), typed = this.typing.get(file.path);
+  /** An editor tells what is typed only while the plugin listens. What was typed before that stands in the open views. */
+  takeOpen(): void {
+    for (const { view } of this.app.workspace.getLeavesOfType("markdown")) if (view instanceof MarkdownView && view.file) this.typed(view.file.path, view.getViewData());
+  }
+
+  /** What an editor held last and Obsidian had not saved then. */
+  unsaved(path: string): string | undefined { return this.typing.get(path)?.text; }
+
+  /** The saved text, and the typed text when it differs. `now` reads the disk: a sync can have written what Obsidian has not noticed yet. */
+  async read(file: TFile, now = false): Promise<string[]> {
+    const saved = await (now ? this.app.vault.read(file) : this.app.vault.cachedRead(file)), typed = this.typing.get(file.path);
     if (!typed) return [saved];
     if (typed.text === plain(saved) || (performance.now() - typed.at > SAVED_MS && !this.open(file, typed.text))) { this.typing.delete(file.path); return [saved]; }
     return [saved, typed.text];

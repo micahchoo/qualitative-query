@@ -5,7 +5,8 @@ declare const EMBEDDING_WORKER_SOURCE: string;
 import { QueryBuilder } from "./builder";
 import { BAKED_FOLDER } from "./bake";
 import { NoteTexts } from "./note-texts";
-import { Notice, Plugin, TFile, type MarkdownPostProcessorContext, type TAbstractFile } from "obsidian";
+import { PrivateNotes } from "./private-notes";
+import { MarkdownView, Notice, Plugin, TFile, type MarkdownPostProcessorContext, type TAbstractFile } from "obsidian";
 import { EmbeddingIndex } from "./embeddings";
 import { downloadEmbeddings } from "./embedding-assets";
 import { LocalRetrieval } from "./retrieval";
@@ -26,12 +27,15 @@ export default class QualitativeQueryPlugin extends Plugin {
   engine!: QueryEngine;
   client: JevClient | null = null;
   readonly texts = new NoteTexts(this.app);
+  readonly privacy = new PrivateNotes(this.app, this.texts);
   readonly checks = new Checks({
+    closed: offer => this.privacy.offer(offer, [...this.views].filter(view => view.question === offer.question).map(view => view.path)),
+    kept: ({ path, text }, texts) => this.privacy.passage(path, text, texts),
     asked: () => Promise.all([...this.views].map(view => view.asked())),
     context: paths => contextNow(this.app, paths, this.texts),
     note: async path => {
       const file = this.index.excludes(path) ? null : this.app.vault.getAbstractFileByPath(path);
-      return file instanceof TFile ? this.texts.read(file) : undefined;
+      return file instanceof TFile ? this.texts.read(file, true) : undefined;
     },
     save: async (key, score) => { await this.scoreCache?.set(key, score); },
   }, question => { for (const view of this.views) if (view.question === question) view.checkChanged(); });
@@ -121,8 +125,11 @@ export default class QualitativeQueryPlugin extends Plugin {
     if (this.stopped) return;
     // Listen first, so a change during the scan is not missed.
     this.registerEvent(this.app.vault.on("create", file => this.scheduleIndex(file)));
-    this.registerEvent(this.app.vault.on("modify", file => { if (file instanceof TFile) void this.texts.saved(file); this.modified(file); }));
+    this.registerEvent(this.app.vault.on("modify", file => { this.privacy.changed(file.path); if (file instanceof TFile) void this.texts.saved(file); this.modified(file); }));
     this.registerEvent(this.app.workspace.on("editor-change", (editor, { file }) => { if (file) this.texts.typed(file.path, editor.getValue()); this.checks.revision++; }));
+    this.texts.takeOpen();
+    // Obsidian reads a note some time after it is written, and what it reads is a second witness of the mark.
+    this.registerEvent(this.app.metadataCache.on("changed", file => { if (this.privacy.reread(file.path)) { this.invalidateViews(); this.scheduleQueries(); } }));
     this.registerEvent(this.app.vault.on("delete", file => {
       this.invalidateViews();
       this.index.remove(file.path);
@@ -136,12 +143,38 @@ export default class QualitativeQueryPlugin extends Plugin {
       if (file instanceof TFile && file.extension !== "md") { this.invalidateViews(); this.scheduleQueries(); }
       else this.scheduleIndex(file);
     }));
-    void this.index.initialScan();
+    void this.index.initialScan().then(() => this.look());
   }
+
+  /** Also without an open question: a private note that is renamed or deleted later leaves its name in links. */
+  private look(): void { if (this.client && !this.stopped) void this.privacy.look(); }
 
   async readAgain(): Promise<void> {
     await this.index.retryUnreadable();
     this.invalidateViews(); this.scheduleQueries();
+  }
+
+  /** An open editor saves its own text over what was written beside it, so there the mark is typed. */
+  private async writeMark(file: TFile, update: (text: string) => string): Promise<void> {
+    const open = this.app.workspace.getLeavesOfType("markdown").flatMap(({ view }) => view instanceof MarkdownView && view.file === file ? [view] : []), typing = open.find(view => view.getMode() === "source");
+    if (!typing) { for (const view of open) await view.save(); await this.app.vault.process(file, update); return; }
+    const { editor } = typing, before = editor.getValue(), after = update(before);
+    let at = 0;
+    while (at < before.length && before[at] === after[at]) at++;
+    if (after !== before) editor.replaceRange(after.slice(at, at + after.length - before.length), editor.offsetToPos(at));
+    await typing.save();
+  }
+
+  /** The mark goes in the note itself, so it syncs, shows, and can be deleted like any other word. */
+  async keepPrivate(path: string): Promise<string> {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) return `${path} is not there now. Nothing was marked.`;
+    try {
+      const marked = this.privacy.mark(file, update => this.writeMark(file, update));
+      this.checks.revision++;
+      return `${path} is private now: ${await marked}. The note does not go to Jev from now on. To undo this, delete that word.`;
+    } catch (error) { return `Could not mark ${path}, so it is not private. ${error instanceof Error ? error.message : String(error)}`; }
+    finally { this.checks.revision++; this.scheduleQueries(); }
   }
 
   private mount(el: HTMLElement, ctx: MarkdownPostProcessorContext, source?: string, autoKey?: string): QueryView {
@@ -203,7 +236,7 @@ export default class QualitativeQueryPlugin extends Plugin {
     this.invalidateViews();
     this.client = apiKey.trim() ? new JevClient(apiKey, model, passagesPerRequest) : null;
     this.checks.use(this.client);
-    this.engine = new QueryEngine(this.client, () => this.searchableBlocks(), (question, blocks, limit, signal) => this.retrieval.search(question, blocks, limit, signal), path => readContextBlocks(this.app, path), scoreNamespace(model, this.client?.batchSize), this.scoreCache, this.checks);
+    this.engine = new QueryEngine(this.client, () => this.searchableBlocks(), (question, blocks, limit, signal) => this.retrieval.search(question, blocks, limit, signal), path => readContextBlocks(this.app, path), scoreNamespace(model, this.client?.batchSize), this.scoreCache, this.checks, this.privacy);
     this.scheduleQueries();
   }
 
@@ -211,7 +244,12 @@ export default class QualitativeQueryPlugin extends Plugin {
     const source = this.index.blocks;
     if (source !== this.corpusSource) {
       this.corpusSource = source;
-      this.corpus = source.filter(block => !QUERY_FENCE.test(block.text) && withoutBlockIds(block.text).trim());
+      this.corpus = source.filter(block => {
+        if (QUERY_FENCE.test(block.text)) return false;
+        const words = withoutBlockIds(block.text).trim();
+        // The mark alone is no passage.
+        return words && !/^#[^\s#]*private[^\s#]*$/i.test(words);
+      });
     }
     return this.corpus;
   }
@@ -293,6 +331,7 @@ export default class QualitativeQueryPlugin extends Plugin {
     if (this.stopped) return;
     window.clearTimeout(this.refreshTimer);
     this.refreshTimer = window.setTimeout(() => {
+      this.look();
       for (const view of this.views) void view.refresh();
     }, 300);
   }

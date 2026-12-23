@@ -8,6 +8,8 @@
 - **Check**: The sending of one offer, once, after a press. It ends when it is done, stopped, or no longer true to its offer.
 - **Not judged**: A shortlisted passage without a Jev score. It waits for a press.
 - **Changed passage**: A passage edited after Jev judged it. It holds its place with the older score, marked, until a new check.
+- **Private**: A note that never goes to Jev, because the word private stands in a tag in it, in its properties, or in its folder’s name. A field in the text, such as `private:: true`, is not the mark. It is still searched locally. This is a promise.
+- **Held back**: A passage of a note that is not private, and that is recognized to link to a private note or to repeat 8 of its words in a row. This is a help, not a promise: other copies are not recognized.
 - **Selection**: The ordered passages shown for a question, after the reader's choices.
 - **Choice**: A reader's decision about a question's passages: include, remove, or place. Kept in the query note.
 - **Removed passage**: A match the reader took out of the selection. It is listed, not saved, and can be put back.

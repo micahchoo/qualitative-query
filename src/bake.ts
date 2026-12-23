@@ -55,10 +55,14 @@ export class PendingSave extends Error {
 function notJudged({ stats, judgements }: QueryResult): { summary: string; mark: boolean } {
   const missed = stats ? stats.unjudged + stats.skipped - stats.changed : 0, all = stats ? stats.unjudged + stats.skipped + stats.checked : 0;
   const changed = judgements.filter(judgement => judgement.changed).length, since = changed ? `${changed} of the passages below changed after Jev read ${changed === 1 ? "it" : "them"}, and ${changed === 1 ? "is" : "are"} marked “Changed since Jev read it”.\n\n` : "";
-  if (!missed) return { summary: since, mark: false };
+  const own = [[true, "in private notes", "Private"], [false, "held back from Jev, because they link to a private note or repeat one", "Held back"]].map(([marked, are, mark]) => {
+    const some = judgements.filter(({ kept }) => kept?.marked === marked), read = some.filter(({ readBefore }) => readBefore).length;
+    return some.length ? `Of the passages below, ${some.length} ${some.length === 1 ? "is" : "are"} ${are}. Marked “${mark}”, without a score.${read ? ` Jev read ${read} of them for this question before that.` : ""}\n\n` : "";
+  }).join("");
+  if (!missed) return { summary: since + own, mark: false };
   const local = judgements.filter(judgement => judgement.unjudged).length, mark = local > 0 && local < judgements.length;
   const here = !local ? "None of those is below." : mark ? `${local} of them ${local === 1 ? "is" : "are"} below, marked “Not judged by Jev”.` : "The passages below are local matches.";
-  return { summary: `When this was saved, Jev had not judged ${missed} of the ${all} matches for this question. ${here}\n\n${since}`, mark };
+  return { summary: `When this was saved, Jev had not judged ${missed} of the ${all} matches for this question. ${here}\n\n${since}${own}`, mark };
 }
 
 export async function bakeNote(app: App, result: QueryResult, spec: QuerySpec, queryPath: string, options: IndexWaitOptions = {}): Promise<TFile> {
@@ -83,9 +87,9 @@ export async function bakeNote(app: App, result: QueryResult, spec: QuerySpec, q
     catch (error) { if (error instanceof IndexWaitTimeout) throw new PendingSave(finish); throw error; }
   const outputPath = `${BAKED_FOLDER}/note.md`;
   const { summary, mark } = notJudged(result);
-  const embeds = result.judgements.map(({candidate, unjudged, changed}) => {
+  const embeds = result.judgements.map(({candidate, unjudged, changed, kept}) => {
     const plan = plans.find(p=>p.file.path===candidate.path)!;
-    return (changed ? "Changed since Jev read it:\n\n" : mark && unjudged ? "Not judged by Jev:\n\n" : "") + "!" + app.fileManager.generateMarkdownLink(plan.file,outputPath,`#^${plan.ids.get(candidate.id)}`);
+    return (kept ? kept.marked ? "Private:\n\n" : "Held back from Jev:\n\n" : changed ? "Changed since Jev read it:\n\n" : mark && unjudged ? "Not judged by Jev:\n\n" : "") + "!" + app.fileManager.generateMarkdownLink(plan.file,outputPath,`#^${plan.ids.get(candidate.id)}`);
   });
   const query = app.vault.getAbstractFileByPath(queryPath);
   const origin = query instanceof TFile ? `[Saved question](${query.path.split("/").map(encodeURIComponent).join("/")})` : queryPath;

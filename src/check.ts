@@ -1,6 +1,7 @@
 import { parseMarkdown } from "./markdown";
 import { ANSWER_SECONDS, inRequests, JevBusy, JevRefused, type JevClient } from "./jev";
 import { modelText } from "./score-identity";
+import type { Kept } from "./private-notes";
 import type { Offer, OfferedPassage, Score } from "./types";
 
 /**
@@ -23,7 +24,11 @@ export interface Now {
   asked(): Promise<Array<string | undefined>>;
   /** Undefined while an editor holds something else than the saved note. */
   context(paths: string[]): Promise<string | undefined>;
-  /** The saved text and each other text in an open editor, or undefined when the note is gone or in a skipped folder. */
+  /** Why nothing of this offer may go: a part of the question is private now. Looks at every note that changed, so ask it first. */
+  closed(offer: Offer): Promise<Kept | undefined>;
+  /** Why this passage may not go, in a note that reads like this. Right only directly after `closed`. */
+  kept(passage: OfferedPassage, texts: string[]): Kept | undefined;
+  /** The text on the disk and each other text in an open editor, or undefined when the note is gone or in a skipped folder. */
   note(path: string): Promise<string[] | undefined>;
   save(key: string, score: Score): Promise<void>;
 }
@@ -34,6 +39,10 @@ export interface CheckReport {
   total: number; answered: number;
   /** Passages that were not sent because their text changed or went away after the reader saw it. */
   changed: number;
+  /** Passages that were not sent because their note became private after the reader saw them. */
+  kept: number;
+  /** The same, but held back: a note they link to or repeat became private. */
+  held: number;
   requests: number; repeats: number; inputTokens: number; requestMs: number;
   startedAt: number;
   /** Passages of the requests that Jev refused. */
@@ -92,7 +101,7 @@ export class Checks {
     if (this.running(offer.question) || client?.model !== offer.model || client.batchSize !== offer.batchSize) return false;
     const passages = offer.passages.slice(0, count).filter(({ key }) => !this.answers.has(key) && !this.underWay.has(key));
     if (!passages.length) return false;
-    const report: CheckReport = { total: passages.length, answered: 0, changed: 0, requests: 0, repeats: 0, inputTokens: 0, requestMs: 0, startedAt: Date.now(), refused: [], refusals: 0, over: false };
+    const report: CheckReport = { total: passages.length, answered: 0, changed: 0, kept: 0, held: 0, requests: 0, repeats: 0, inputTokens: 0, requestMs: 0, startedAt: Date.now(), refused: [], refusals: 0, over: false };
     const run: Run = { offer, report, notes: new Map(), blamed: new Set() };
     if (!this.runs.size) this.limit = SIMULTANEOUS;
     this.runs.set(offer.question, run); this.last.set(offer.question, report);
@@ -197,35 +206,44 @@ export class Checks {
     for (;;) {
       const { revision } = this;
       const reason = await this.whatChanged(run.offer);
-      const same = reason ? [] : await this.stillThere(run, request);
+      const { same, kept, held } = reason ? { same: [], kept: 0, held: 0 } : await this.stillThere(run, request);
       if (run.report.over) return [];
       if (revision !== this.revision) continue; // Something changed while we looked. Look again.
       if (reason) { this.end(run, reason); return []; }
-      run.report.changed += request.length - same.length;
+      run.report.kept += kept; run.report.held += held;
+      run.report.changed += request.length - same.length - kept - held;
       return same.filter(({ key }) => !this.answers.has(key) && !this.underWay.has(key));
     }
   }
 
-  private async whatChanged({ question, asked, context }: Offer): Promise<string | undefined> {
+  private async whatChanged(offer: Offer): Promise<string | undefined> {
+    const { question, asked, context } = offer;
     const isAsked = async () => (await this.now.asked()).includes(question);
     if (!await isAsked()) {
       await new Promise(resolve => { window.setTimeout(resolve, REDRAW_MS); });
       if (!await isAsked()) return "The question changed or was closed.";
     }
-    try { return await this.now.context(asked.contextPaths) === context ? undefined : "A context note changed."; }
+    try {
+      const closed = await this.now.closed(offer);
+      if (closed) return `Jev cannot check this question, because ${closed.why}.`;
+      return await this.now.context(asked.contextPaths) === context ? undefined : "A context note changed.";
+    }
     catch (error) { return message(error); }
   }
 
-  private async stillThere({ notes }: Run, request: OfferedPassage[]): Promise<OfferedPassage[]> {
+  private async stillThere({ notes }: Run, request: OfferedPassage[]): Promise<{ same: OfferedPassage[]; kept: number; held: number }> {
     const same: OfferedPassage[] = [];
+    let kept = 0, held = 0;
     for (const passage of request) {
       const texts = await this.now.note(passage.path).catch(() => undefined);
       if (!texts) continue;
+      const why = this.now.kept(passage, texts);
+      if (why) { if (why.marked) kept++; else held++; continue; }
       const read = notes.get(passage.path), note = new Map(texts.map(text => [text, read?.get(text) ?? new Set(parseMarkdown(passage.path, text).map(modelText))]));
       notes.set(passage.path, note);
       if ([...note.values()].every(passages => passages.has(passage.text))) same.push(passage);
     }
-    return same;
+    return { same, kept, held };
   }
 
   private slot(): Promise<() => void> {

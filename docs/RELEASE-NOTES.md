@@ -1,3 +1,26 @@
+# 0.6.0
+
+**A note that you mark as private never goes to Jev.** Local search still finds it.
+
+- To mark a note, write `#private` in it. The word also counts inside another tag, such as `#diary/private`, in the properties, and in the name of a folder.
+- **Look at your vault after this update.** Notes that already have the word in one of these places become private. Any use in the properties counts, such as `title: Private equity`. Only `private: false` (or `no`, `off`, `0`) does not. A Dataview field in the text, such as `private:: true`, is not a mark.
+- The mark is for the whole note. To keep one paragraph, move it to a note of its own.
+- **Keep note private**, below each result, writes `#private` in that note. To undo it, delete the word. That sends nothing.
+- A mark counts at once: during a check, before Obsidian saves it, and in properties that are broken. Requests that already left cannot be called back.
+- The offer says how many passages are private, and a list below it shows them with the reason. They have no Jev score. A saved selection marks them with “Private:”.
+- If the note with the question or a context note is private, Jev cannot check the question. The question says why. A canvas can be context, unless one of its cards has the mark or shows a private note.
+- A score from before the mark is not shown. It returns when you remove the mark, and nothing is sent.
+
+**A help for your other notes.** A passage that links to a private note, or repeats 8 of its words in a row, is held back. This does not find everything:
+
+- It does not recognize shorter copies, also when they are a whole line or a heading. It does not recognize the same facts in other words, or the name of a note without a link.
+- A long line that is in five or more other notes counts as a template, and is not held back.
+- It can hold back a passage without need: a block of short lines from a template, such as an empty form or a block of the Tasks plugin, when a private note has the same block.
+- To let Jev read a note that is held back, write `private: false` in its properties.
+
+With a Jev key, the plugin now also reads the notes in **Skip folders**, on your device, to find the mark. It does not search or send them.
+Saved questions, choices, and scores from earlier versions still load. Earlier versions do not know the mark: update each device before you press **Check** there. Touch is tested in phone emulation, not on a phone.
+
 # 0.5.0
 
 - **An open question no longer checks new and changed passages by itself.** They wait until you press **Check**. Before, opening a question or editing a note could send your text to Jev without your decision.

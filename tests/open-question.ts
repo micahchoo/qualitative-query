@@ -5,6 +5,7 @@ import { parseMarkdown } from "../src/markdown";
 import { DEFAULT_SETTINGS } from "../src/settings";
 import { Checks } from "../src/check";
 import { JevClient } from "../src/jev";
+import { PrivateNotes } from "../src/private-notes";
 import { contextNow, readContextBlocks } from "../src/context";
 import type { ScoreCache } from "../src/score-cache";
 import { resultScore, transport } from "./wire";
@@ -28,12 +29,12 @@ export function open(notes: Record<string, string>, { jev = true, fence = FENCE,
   const process = async (file: TFile, update: (text: string) => string) => {
     await hold;
     if (fault) throw fault;
-    contents.set(file.path, update(contents.get(file.path)!)); checks.revision++;
+    contents.set(file.path, update(contents.get(file.path)!)); touched(file.path);
   };
   const read = async (file: TFile) => contents.get(file.path)!;
   const created: string[] = [];
   const app = {
-    vault: { getAbstractFileByPath: (path: string) => files.get(path) ?? (path === "Baked queries" ? {} : null), read, cachedRead: read, process,
+    vault: { getMarkdownFiles: () => [...files.values()], getAbstractFileByPath: (path: string) => files.get(path) ?? (path === "Baked queries" ? {} : null), read, cachedRead: read, process,
       create: async (path: string, text: string) => { created.push(text); contents.set(path, text); const file = makeFile(path); files.set(path, file); return file; } },
     metadataCache: { getFirstLinkpathDest: (path: string) => files.get(path) ?? null, getFileCache: (file: TFile) => ({ blocks: Object.fromEntries([...contents.get(file.path)!.matchAll(/\^(\S+)$/gm)].map(match => [match[1], {}])) }), on: () => ({}), offref() {} },
     fileManager: { generateMarkdownLink: (file: TFile, _from: string, id: string) => `[[${file.path}${id}]]` },
@@ -48,8 +49,13 @@ export function open(notes: Record<string, string>, { jev = true, fence = FENCE,
   const sources = () => [...contents.keys()].filter(path => path.startsWith("Notes/")).flatMap(blocksForPath);
   const views = new Set<QueryView>();
   /** Words typed in an open editor and not saved yet, by path. */
-  const unsaved = new Map<string, string>(), texts = { read: async (file: TFile) => [contents.get(file.path)!, ...unsaved.has(file.path) ? [unsaved.get(file.path)!] : []] };
-  const checks = new Checks({
+  const unsaved = new Map<string, string>(), texts = { read: async (file: TFile) => [contents.get(file.path)!, ...unsaved.has(file.path) ? [unsaved.get(file.path)!] : []], unsaved: (path: string) => unsaved.get(path) };
+  const privacy = new PrivateNotes(app, texts);
+  /** As the plugin does when Obsidian says that a note changed. */
+  const touched = (path: string) => { privacy.changed(path); checks.revision++; };
+  const checks: Checks = new Checks({
+    closed: offer => privacy.offer(offer, [...views].filter(view => view.question === offer.question).map(view => view.path)),
+    kept: ({ path, text }, texts) => privacy.passage(path, text, texts),
     asked: () => Promise.all([...views].map(view => view.asked())),
     context: paths => contextNow(app, paths, texts),
     note: async path => { const file = files.get(path); return file && texts.read(file); }, save: (key, score) => cache.set(key, score),
@@ -58,7 +64,8 @@ export function open(notes: Record<string, string>, { jev = true, fence = FENCE,
   const host: QueryViewHost = {
     app, settings: { ...DEFAULT_SETTINGS }, client, texts, stopped: false, views, autoViews: new Map(), checks,
     index: { whenReady: async () => {}, blocksForPath, unreadable: [], get blocks() { return sources(); } } as unknown as QueryViewHost["index"],
-    engine: engine(client, sources, path => readContextBlocks(app, path), "", cache, undefined, checks), readAgain: async () => {},
+    engine: engine(client, sources, path => readContextBlocks(app, path), "", cache, undefined, checks, privacy), readAgain: async () => {},
+    keepPrivate: async path => { await privacy.mark(files.get(path)!, update => process(files.get(path)!, update)); await (view.invalidate(), view.refresh()); return "marked"; },
     writeChoices: (file, update) => process(file, update),
   };
   const mount = (source = fence) => { const el = document.body.appendChild(document.createElement("div")); const view = new QueryView(host, el, QUERY, source); view.load(); return { view, el }; };
@@ -74,7 +81,8 @@ export function open(notes: Record<string, string>, { jev = true, fence = FENCE,
     holdWrites: () => { let release!: () => void; hold = new Promise(resolve => { release = resolve; }); return () => { hold = undefined; release(); }; },
     failWrites: (error?: Error) => { fault = error; },
     /** A note changed on disk. The question follows, as the plugin makes it. */
-    edit: (path: string, text: string) => { contents.set(path, text); if (!files.has(path)) files.set(path, makeFile(path)); checks.revision++; view.invalidate(); return view.refresh(); },
+    edit: (path: string, text: string) => { contents.set(path, text); if (!files.has(path)) files.set(path, makeFile(path)); touched(path); view.invalidate(); return view.refresh(); },
+    touched,
     refresh: async () => { view.invalidate(); await view.refresh(); },
   };
 }

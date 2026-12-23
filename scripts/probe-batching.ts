@@ -9,11 +9,12 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { JevClient } from "../src/jev";
+import { mayGo } from "./probe-gate";
 import type { Offer, QueryCriteria } from "../src/types";
 
 interface CapturedCandidate { id: string; rank: number; path: string; text: string }
-interface CapturedJudgement { score: number; contribution: string; candidate: { id: string } }
-interface Capture { model: string; spec: { question: string; criteria: QueryCriteria; threshold?: number; limit?: number }; candidates: CapturedCandidate[]; judgements: CapturedJudgement[] }
+interface CapturedJudgement { kept?: unknown; score: number; contribution: string; candidate: { id: string } }
+interface Capture { vaultPath?: string; queryPath: string; model: string; spec: { question: string; criteria: QueryCriteria; threshold?: number; limit?: number }; candidates: CapturedCandidate[]; judgements: CapturedJudgement[] }
 
 const args = process.argv.slice(2);
 const capturePath = args.find(argument => !argument.startsWith("--"));
@@ -31,8 +32,9 @@ const sample = Number(option("sample", "200"));
 const threshold = capture.spec.threshold ?? 0.5;
 const limit = capture.spec.limit ?? 6;
 
-const baseline = new Map(capture.judgements.map(judgement => [judgement.candidate.id, judgement.score]));
-const passages = capture.candidates.filter(candidate => baseline.has(candidate.id)).slice(0, sample);
+const baseline = new Map(capture.judgements.filter(judgement => !judgement.kept).map(judgement => [judgement.candidate.id, judgement.score]));
+const readNote = (path: string): string => readFileSync(path, "utf8");
+const passages = await mayGo(capture, capture.candidates.filter(candidate => baseline.has(candidate.id)).slice(0, sample), readNote);
 if (!passages.length) throw new Error("The capture holds no scored candidates.");
 
 const spearman = (pairs: Array<[number, number]>): number => {
@@ -64,7 +66,9 @@ for (const size of sizes) {
   // Six requests at one time, as in the plugin.
   await Promise.all(Array.from({ length: 6 }, async () => {
     while (next < offer.passages.length) {
-      const request = offer.passages.slice(next, next += size), answer = await client.ask(offer, request);
+      const request = offer.passages.slice(next, next += size);
+      if ((await mayGo(capture, request, readNote)).length < request.length) throw new Error("A note became private or went away during the probe. Nothing more is sent.");
+      const answer = await client.ask(offer, request);
       if (answer.invalid) throw answer.invalid;
       requests++; inputTokens += answer.inputTokens;
       for (const [id, { score }] of answer.scores) scores.set(id, score);

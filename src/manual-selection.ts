@@ -248,8 +248,10 @@ export async function applyChoices(choices: Choices, result: QueryResult, blocks
     const block = matches[0].block;
     included.add(block.id);
     const existing = judgements.findIndex(value => value.candidate.id === block.id);
-    const { score, contribution, scores, unjudged, changed } = judgements[existing] ?? [...result.belowThreshold ?? [], ...result.beyondLimit ?? []].find(value => value.candidate.id === block.id) ?? { ...entry, unjudged: undefined, changed: undefined };
-    const value: Judgement = { score, contribution, scores, ...(unjudged ? { unjudged } : {}), ...(changed ? { changed } : {}), candidate: { ...block, lexicalScore: 0 }, manuallyIncluded: true };
+    const match: Judgement | undefined = judgements[existing] ?? [...result.belowThreshold ?? [], ...result.beyondLimit ?? []].find(value => value.candidate.id === block.id), { score, contribution, scores } = match ?? entry;
+    // A private passage is included with its local rank, and without an answer of Jev.
+    const why = result.keeps?.(block), local = match ? match.unjudged : !Object.keys(scores).length;
+    const value: Judgement = { score, contribution, scores, ...(why ? { kept: why, ...((match ? match.readBefore || !(match.kept || match.unjudged) : !local) ? { readBefore: true as const } : {}) } : { ...(local ? { unjudged: true as const } : {}), ...(match?.changed ? { changed: true as const } : {}) }), candidate: { ...block, lexicalScore: 0 }, manuallyIncluded: true };
     if (existing >= 0) judgements[existing] = value; else judgements.push(value);
   }
 

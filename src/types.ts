@@ -1,3 +1,5 @@
+import type { Kept } from "./private-notes";
+
 export type Contribution = "definition" | "condition" | "distinction" | "other";
 
 export interface QueryCriteria {
@@ -48,6 +50,10 @@ export interface Candidate extends Block {
 }
 
 export interface Judgement {
+  /** Why this passage does not go to Jev. It is a local match, and `score` is its local rank, whatever Jev said about it before. */
+  kept?: Kept;
+  /** Of a kept passage: Jev read this text for this question before. */
+  readBefore?: true;
   /** Jev has not judged this passage: it is shown on its local rank, and `score` is that rank. */
   unjudged?: true;
   /** The passage was edited after Jev read it. The score is that of the older text, and holds its place until a new check. */
@@ -86,6 +92,11 @@ export interface QueryStats {
   checked: number;
   /** Too long for Jev to judge. */
   skipped: number;
+  /** In private notes, and how many notes that are. They are in no other count here. */
+  private: number;
+  privateNotes: number;
+  /** Held back from other notes, because they link to a private note or repeat one. In no other count either. */
+  held: number;
   /** Shortlisted passages Jev has not judged as they are now. */
   unjudged: number;
   /** Those of the unjudged that Jev judged before they were edited. */
@@ -126,6 +137,10 @@ export interface QueryResult {
   stats?: QueryStats;
   /** What a press of “Check” would send. Absent without a key, and when nothing is left to send. */
   offer?: Offer;
+  /** Why Jev cannot check this question at all: something in it is private. */
+  closed?: Kept;
+  /** Why this passage does not go to Jev now, or nothing. For passages that a choice brings back. */
+  keeps?: (block: Block) => Kept | undefined;
   /** The same result with the answers that came since. Local: it searches nothing and sends nothing. */
   update?: () => QueryResult;
   candidates: Candidate[];

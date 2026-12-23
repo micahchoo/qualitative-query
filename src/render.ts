@@ -22,6 +22,8 @@ export interface PanelActions {
   stop(): void;
   /** Read again the notes that could not be read. */
   readAgain(): void;
+  /** Mark the note of a passage, so that none of it goes to Jev from now on. */
+  keepPrivate(path: string): void;
   include(judgement: Judgement): void;
   undoInclusion(judgement: Judgement): void;
   forgetInclusion(missing: MissingInclusion): void;
@@ -67,6 +69,8 @@ function excerpt(block: Block): string {
   return line.length > 140 ? `${line.slice(0, 139).trimEnd()}…` : line;
 }
 
+/** A folded list of passages that match and are not in the selection. It is drawn when the reader opens it. */
+interface Folded { el: HTMLDetailsElement; summary: HTMLElement; about: HTMLElement; list: HTMLElement; more: HTMLElement; rows: Row[]; count: number; busy: boolean; readonly from: (content: PanelContent) => Judgement[] }
 interface Row {
   key: string;
   signature: string;
@@ -103,10 +107,8 @@ export class ResultPanel extends Component {
   private readonly detailsEl: HTMLDetailsElement;
   private readonly detailsSummary: HTMLElement;
   private readonly factsEl: HTMLElement;
-  private readonly belowEl: HTMLDetailsElement;
-  private readonly belowSummary: HTMLElement;
-  private readonly belowList: HTMLElement;
-  private readonly belowMore: HTMLElement;
+  private readonly below: Folded;
+  private readonly kept: Folded;
   private readonly noticesEl: HTMLElement;
   private readonly orderEl: HTMLElement;
   private readonly listEl: HTMLElement;
@@ -114,9 +116,6 @@ export class ResultPanel extends Component {
   private readonly removedSummary: HTMLElement;
   private readonly removedList: HTMLElement;
   private rows: Row[] = [];
-  private belowRows: Row[] = [];
-  private belowCount = 0;
-  private busyBelow = false;
   private undoEl?: HTMLElement;
   private undo?: Component;
   /** Where the pointer was last seen. */
@@ -157,12 +156,12 @@ export class ResultPanel extends Component {
     this.detailsEl.open = !container.ownerDocument.body.classList.contains("is-phone");
     this.detailsSummary = this.detailsEl.createEl("summary", { cls: "qq-status" });
     this.factsEl = this.detailsEl.createDiv();
-    this.belowEl = container.createEl("details", { cls: "qq-below" });
-    this.belowSummary = this.belowEl.createEl("summary");
-    this.belowEl.createEl("p", { text: "Highest scores first. These passages are not included when you save the selection." });
-    this.belowList = this.belowEl.createDiv({ attr: { role: "list" } });
-    this.belowMore = this.button(this, this.belowEl, "more", `Show next ${BELOW_PAGE}`, () => { void this.showBelow(this.belowCount + BELOW_PAGE); });
-    this.registerDomEvent(this.belowEl, "toggle", () => { if (this.belowEl.open && !this.belowCount) void this.showBelow(BELOW_PAGE); });
+    this.below = this.folded(({ review }) => review.result.belowThreshold ?? []);
+    this.below.about.setText("Highest scores first. These passages are not included when you save the selection.");
+    this.kept = this.folded(({ review: { result: { beyondLimit = [] } }, shown }) => {
+      const here = new Set(shown.map(({ judgement }) => judgement.candidate.id));
+      return beyondLimit.filter(judgement => judgement.kept && !judgement.removed && !here.has(judgement.candidate.id));
+    });
     this.noticesEl = container.createDiv();
     this.orderEl = container.createDiv({ cls: "qq-status qq-order" });
     this.orderEl.createSpan({ text: "You set this order. New matches go last. " });
@@ -172,13 +171,13 @@ export class ResultPanel extends Component {
     this.removedSummary = this.removedEl.createEl("summary");
     this.removedEl.createEl("p", { cls: "qq-status", text: "Not shown above and not saved. This question remembers your choice." });
     this.removedList = this.removedEl.createDiv({ attr: { role: "list" } });
-    for (const el of [this.staleEl, this.unreadableEl, this.toolsEl, this.detailsEl, this.belowEl, this.orderEl, this.removedEl]) el.hidden = true;
+    for (const el of [this.staleEl, this.unreadableEl, this.toolsEl, this.detailsEl, this.below.el, this.kept.el, this.orderEl, this.removedEl]) el.hidden = true;
     for (const type of ["pointerdown", "pointermove"] as const)
       this.registerDomEvent(container, type, ({ clientX: x, clientY: y }) => { this.pointer = { x, y }; });
     // A held key repeats its click. That is one press, and on these controls it would take one passage after another, or send an offer that nobody read.
     this.registerDomEvent(container, "keydown", event => {
       const action = (event.target as HTMLElement).dataset?.qqAction;
-      if (event.repeat && action && ["send", "remove", "include", "undo", "put-back", "forget"].includes(action)) event.preventDefault();
+      if (event.repeat && action && ["send", "remove", "keep-private", "include", "undo", "put-back", "forget"].includes(action)) event.preventDefault();
     });
   }
 
@@ -196,7 +195,7 @@ export class ResultPanel extends Component {
 
   private drawSending(): void {
     const { review: { result }, sending, settled } = this.content!;
-    this.sendRequest.show(settled ? result.offer : undefined, sending, result.stats);
+    this.sendRequest.show(settled ? result.offer : undefined, sending, result.stats, settled ? result.closed : undefined);
     this.drawProgress();
   }
 
@@ -230,19 +229,20 @@ export class ResultPanel extends Component {
   async show(content: PanelContent, touched?: string): Promise<boolean> {
     const { review, shown, settled } = content, { result } = review;
     const rows = await this.build(this.rows, result.status === "ready" ? shown : [], content, false);
-    const below = rows && await this.build(this.belowRows, this.belowPage(content), content, true);
-    if (!rows || !below) return false;
+    const below = rows && await this.build(this.below.rows, this.page(this.below, content), content, true);
+    const kept = below && await this.build(this.kept.rows, this.page(this.kept, content), content, true);
+    if (!rows || !below || !kept) return false;
     this.content = content;
     this.holding(touched, () => {
       this.toolsEl.hidden = !settled || !rows.length;
       this.drawSending();
       this.drawUnreadable(content.unreadable);
       this.drawFacts(result, shown.length, content.sending);
-      const rejected = result.belowThreshold?.length ?? 0;
-      this.belowEl.hidden = !rejected;
-      this.belowSummary.setText(`${rejected} ${rejected === 1 ? "passage" : "passages"} below minimum score`);
-      this.belowRows = this.place(this.belowList, this.belowRows, below);
-      this.belowMore.hidden = this.belowRows.length >= rejected;
+      const rejected = this.unfold(this.below, below, content), hidden = this.unfold(this.kept, kept, content), marked = result.stats?.private ?? 0, held = result.stats?.held ?? 0, all = marked + held;
+      this.below.summary.setText(`${rejected} ${rejected === 1 ? "passage" : "passages"} below minimum score`);
+      this.kept.el.hidden = !all;
+      this.kept.summary.setText(`${all === 1 ? "1 matching passage does" : `${all.toLocaleString()} matching passages do`} not go to Jev: ${[marked && `${marked.toLocaleString()} private`, held && `${held.toLocaleString()} held back`].filter(Boolean).join(", ")}`);
+      this.kept.about.setText(`Jev did not compare ${all === 1 ? "it" : "them"} with the others, so ${all === 1 ? "its" : "their"} place says nothing about how well ${all === 1 ? "it answers" : "they answer"} the question. ${!hidden ? `${all === 1 ? "It is" : "They are"} in the selection below, or you removed ${all === 1 ? "it" : "them"}.` : `${hidden < all ? `${(all - hidden).toLocaleString()} ${all - hidden === 1 ? "is" : "are"} in the selection below, or you removed ${all - hidden === 1 ? "it" : "them"}. ` : ""}Here, the best local matches come first. They are not saved, unless you include them.`} Text that went to Jev before cannot be called back.`);
       this.drawNotices(content);
       this.orderEl.hidden = !settled || !review.ordered;
       this.rows = this.place(this.listEl, this.rows, rows);
@@ -258,15 +258,28 @@ export class ResultPanel extends Component {
     this.unreadableText.setText(paths.length ? `Not searched, because ${paths.length === 1 ? "this note" : `these ${paths.length} notes`} could not be read: ${named}${more > 0 ? ` and ${more} more` : ""}. ` : "");
   }
 
-  private belowPage({ review }: PanelContent): ShownPassage[] {
-    return (review.result.belowThreshold ?? []).slice(0, this.belowCount).map(judgement => ({ judgement, block: judgement.candidate, covers: [] }));
+  private folded(from: Folded["from"]): Folded {
+    const el = this.container.createEl("details", { cls: "qq-below" }), summary = el.createEl("summary"), about = el.createEl("p"), list = el.createDiv({ attr: { role: "list" } });
+    const folded: Folded = { el, summary, about, list, rows: [], count: 0, busy: false, from, more: this.button(this, el, "more", `Show next ${BELOW_PAGE}`, () => { void this.showMore(folded); }) };
+    this.registerDomEvent(el, "toggle", () => { if (el.open && !folded.count) void this.showMore(folded); });
+    return folded;
   }
-
-  private async showBelow(count: number): Promise<void> {
-    if (this.busyBelow || !this.content) return;
-    this.busyBelow = true;
-    this.belowCount = count;
-    try { await this.show(this.content); } finally { this.busyBelow = false; }
+  private page({ from, count }: Folded, content: PanelContent): ShownPassage[] {
+    return from(content).slice(0, count).map(judgement => ({ judgement, block: judgement.candidate, covers: [] }));
+  }
+  private async showMore(folded: Folded): Promise<void> {
+    if (folded.busy || !this.content) return;
+    folded.busy = true;
+    folded.count += BELOW_PAGE;
+    try { await this.show(this.content); } finally { folded.busy = false; }
+  }
+  /** Returns how many passages the list has, drawn or not. */
+  private unfold(folded: Folded, rows: Row[], content: PanelContent): number {
+    const all = folded.from(content).length;
+    folded.el.hidden = !all;
+    folded.rows = this.place(folded.list, folded.rows, rows);
+    folded.more.hidden = folded.rows.length >= all;
+    return all;
   }
 
   /** Draw the passages that are new; keep the ones already drawn. Nothing on screen changes yet. */
@@ -279,7 +292,7 @@ export class ResultPanel extends Component {
       const key = ref ? refKey(ref) : judgement.candidate.id;
       const newcomer = content.settled && content.review.ordered && judgement.place === undefined && !judgement.manuallyIncluded;
       const signature = JSON.stringify([drawn(judgement.candidate), !below && narrow, content.spec.adjacent, judgement.candidate.path, judgement.candidate.headingPath, judgement.score, judgement.contribution,
-        judgement.manuallyIncluded, judgement.unjudged, judgement.changed, content.settled, newcomer, content.review.result.selection]);
+        judgement.manuallyIncluded, judgement.unjudged, judgement.changed, judgement.kept?.why, judgement.readBefore, content.settled, newcomer, content.review.result.selection]);
       let row = known.get(key);
       if (row?.signature !== signature) {
         row = await this.draw(key, signature, passage, content, below, newcomer);
@@ -313,10 +326,11 @@ export class ResultPanel extends Component {
     const ordinal = meta.createSpan({ cls: "qq-live" });
     this.sourceLink(owner, meta, first.candidate.path, () => row.judgement.candidate.lineStart);
     meta.createSpan({ cls: "qq-breadcrumb", text: first.candidate.headingPath.join(" › ") });
-    if (!local && !first.unjudged && spec.criteria.mode === "default") meta.createSpan({ text: first.contribution });
+    if (!local && !first.unjudged && !first.kept && spec.criteria.mode === "default") meta.createSpan({ text: first.contribution });
     if (first.manuallyIncluded) meta.createSpan({ text: "Manually included" });
     if (newcomer) meta.createSpan({ text: "New since you set the order" });
-    meta.createSpan({ cls: "qq-score", text: local ? "Local match" : first.unjudged ? "Local match · not judged" : `Jev score ${first.score.toFixed(2)}${first.changed ? " · changed since Jev read it" : ""}` });
+    meta.createSpan({ cls: "qq-score", text: first.kept ? `${first.kept.marked ? "Private" : "Held back"} · local match${first.readBefore ? " · Jev read it before for this question" : ""}` : local ? "Local match" : first.unjudged ? "Local match · not judged" : `Jev score ${first.score.toFixed(2)}${first.changed ? " · changed since Jev read it" : ""}` });
+    if (first.kept) el.createDiv({ cls: "qq-status", text: first.kept.marked ? `Kept from Jev, because ${first.kept.why}.` : `Held back, because ${first.kept.why}. To let Jev read this note, write private: false in its properties.` });
     const content = el.createDiv({ cls: "qq-source-content" });
 
     let serial = 0, markdown: Component | undefined, current = "";
@@ -351,6 +365,10 @@ export class ResultPanel extends Component {
       else {
         if (first.manuallyIncluded) this.button(owner, bar, "undo", "Undo inclusion", () => actions.undoInclusion(row.judgement));
         this.button(owner, bar, "remove", "Remove", () => actions.remove(key));
+      }
+      // Without a Jev key there is no one to keep it from.
+      if (review.result.keeps && !first.kept?.marked) this.button(owner, bar, "keep-private", "Keep note private", () => actions.keepPrivate(first.candidate.path));
+      if (!below) {
         const pair = bar.createDiv({ cls: "qq-move" });
         for (const [by, name, icon] of [[-1, "Move up", "arrow-up"], [1, "Move down", "arrow-down"]] as const) {
           // Stays focusable at either end: a disabled button would drop the reader's focus on arrival.
@@ -384,11 +402,11 @@ export class ResultPanel extends Component {
     this.detailsEl.hidden = !s;
     if (!s) return;
     const line = (text: string) => this.factsEl.createDiv({ cls: "qq-status", text });
-    this.detailsSummary.setText(`${shown} shown · ${selection === "local" ? `${s.shortlisted} local matches` : `${s.checked} checked by Jev`}${s.unjudged > s.changed ? ` · ${s.unjudged - s.changed} not judged` : ""}${s.changed ? ` · ${s.changed} changed since` : ""}`);
+    this.detailsSummary.setText(`${shown} shown · ${selection === "local" ? `${s.shortlisted} local matches` : `${s.checked} checked by Jev`}${s.unjudged > s.changed ? ` · ${s.unjudged - s.changed} not judged` : ""}${s.changed ? ` · ${s.changed} changed since` : ""}${s.private ? ` · ${s.private} private` : ""}${s.held ? ` · ${s.held} held back` : ""}`);
     line(`Shortlisted ${s.shortlisted} passages from ${s.searchable} searchable blocks · ${s.overlapRemoved} overlaps removed${s.truncated ? ` · Window limit ${s.windowLimit} reached; more matches were available` : ""}.`);
     line(selection === "local"
       ? "Local matches · Jev minimum score does not apply."
-      : `${s.checked} checked · ${s.unjudged - s.changed} not judged · ${s.changed} changed since Jev read ${s.changed === 1 ? "it" : "them"} · ${s.skipped} too long · ${s.passed} meet minimum score ${s.threshold}.`);
+      : `${s.checked} checked · ${s.unjudged - s.changed} not judged · ${s.changed} changed since Jev read ${s.changed === 1 ? "it" : "them"} · ${s.skipped} too long · ${s.private} private · ${s.held} held back · ${s.passed} meet minimum score ${s.threshold}.`);
     if (report?.requests) line(`Last check: ${report.answered.toLocaleString()} of ${passages(report.total)} answered · ${report.requests.toLocaleString()} requests, ${report.repeats.toLocaleString()} of them again because Jev was busy · Jev read ${report.inputTokens.toLocaleString()} input tokens in ${(report.requestMs / 1000).toFixed(1)}s.`);
     if (s.contextChars) line(`Explicit context: ${s.contextChars.toLocaleString()} / ${MAX_CONTEXT_CHARS.toLocaleString()} characters.`);
     line("Nearby text is not saved.");

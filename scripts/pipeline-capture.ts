@@ -16,9 +16,13 @@ declare const require: (name:string)=>any;
   spec.contextPaths=[...resolveContext(app,file,spec.contextPaths)];
   await plugin.index.whenReady();
   const startedAt=new Date().toISOString();
-  const candidates=await plugin.retrieve(spec.question,plugin.engine.getBlocks(),plugin.settings.candidateLimit);
+  const {candidates}=await plugin.retrieval.search(spec.question,plugin.engine.getBlocks(),plugin.settings.candidateLimit);
   // Scoring criteria stay unchanged. Capture every score, not just the display slice.
-  const result:QueryResult=await plugin.engine.run({...spec,limit:1000},plugin.settings.candidateLimit,1000,0);
+  const result:QueryResult=await plugin.engine.run({...spec,limit:1000},plugin.settings.candidateLimit,1000,0,undefined,undefined,file.path);
+  // probe-batching sends a capture to Jev, so nothing private may be in it.
+  if(result.closed)throw Error(`Jev cannot check this question, because ${result.closed.why}. No capture was made.`);
+  const open=candidates.filter((candidate:any)=>!result.keeps?.(candidate));
+  result.judgements=result.judgements.filter(judgement=>!judgement.kept);
   if(result.offer)throw Error(`Open the question and press Check for all ${result.offer.passages.length} passages that are left; a capture needs every score.`);
   if(result.selection!=='jev')throw Error('Jev scoring did not complete; no successful capture recorded.');
   const threshold=spec.threshold??plugin.settings.threshold;
@@ -39,10 +43,10 @@ declare const require: (name:string)=>any;
     }
     baked={path:bakedFile.path,text,refs};
   }
-  const data={startedAt,finishedAt:new Date().toISOString(),vault:app.vault.getName(),pluginVersion:plugin.manifest.version,
+  const data={startedAt,finishedAt:new Date().toISOString(),vault:app.vault.getName(),vaultPath:(app.vault.adapter as any).getBasePath(),pluginVersion:plugin.manifest.version,
     model:plugin.settings.model,queryPath:file.path,queryText,spec,candidateLimit:plugin.settings.candidateLimit,
     corpusBlocks:plugin.engine.getBlocks().length,embeddingWarning:plugin.embeddingWarning,
-    candidates:candidates.map((c:any,i:number)=>({id:c.id,rank:i+1,path:c.path,text:c.text,retrievalScore:c.retrievalScore})),
+    candidates:open.map((c:any)=>({id:c.id,rank:candidates.indexOf(c)+1,path:c.path,text:c.text,retrievalScore:c.retrievalScore})),
     evaluatedCandidates:result.candidates.length,warning:result.warning,judgements:result.judgements,selected,baked};
   require('node:fs').writeFileSync(options.output,JSON.stringify(data,null,2));
   return {output:options.output,scored:result.judgements.length,selected:selected.length};

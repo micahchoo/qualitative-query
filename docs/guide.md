@@ -59,6 +59,60 @@ One press makes one check. It sends the passages in the offer as they were on th
 
 The offer counts passages and characters, not money. TypeSafe charges for input tokens, and only Jev can count them; after a check, the result counts show how many it read. See [TypeSafe's prices](https://docs.typesafe.ai/pricing).
 
+## Keep a note private
+
+**A note with the mark never goes to Jev.** Local search still finds it. The mark is the word **private**, in one of three places:
+
+| Where you write it | Example |
+| --- | --- |
+| In a tag in the text | `#private`, `#Private`, `#private/health`, `#diary/private`, `#my-private`. It also counts in a comment, a code block or an address. |
+| In the properties | `tags: private`, a list of tags with `private` in it, `private: true`, `private: yes` |
+| In the name of a folder | `Private/`, `Life/My private notes/` |
+
+The plugin looks for the letters. It does not need properties that Obsidian can read. If the properties contain the word in any other way, such as `title: Private equity`, the note is private too. Only `private: false`, `no`, `off` or `0` says that a note is not private: at the start of a line, alone or in a list. A property `private` without a value counts as private, until you write `false` there.
+
+These are **not** a mark: the word in the text without `#`, the word in the name of the note, and a field of the Dataview plugin in the text, such as `private:: true`.
+
+The mark is for the whole note. To keep one paragraph, move it to a note of its own.
+Below each result, **Keep note private** writes `#private` in the note: at the top, or at the end when the properties are not closed. To undo it, delete the word.
+
+| What you ask about | What happens |
+| --- | --- |
+| A passage of a private note | It is a local match, marked **Private · local match**, with the reason. It has no Jev score. |
+| A context note that is private, also when only a section of it is used | Jev cannot check the question. The question names the note. |
+| A canvas as context | Jev can check the question, unless a card has the mark, shows or links to a private note, or repeats one. Then the question says which. |
+| A question in a private note | Jev cannot check it. Its local matches stay. |
+| You add a mark during a check | What has not left stays. The question says how many passages that was. A mark that you typed counts before Obsidian saves it. A mark that a sync writes counts when it is on this device. |
+| You remove a mark | The passages are offered again. Nothing is sent until you press **Check**. |
+| Jev read a passage before you marked it | Text that was sent cannot be called back. The score is not shown. The passage says **Jev read it before for this question**. It does not say so for other questions. If you remove the mark, the score returns. |
+| You save a private passage | The saved note marks it with “Private:” and embeds it. If you export or publish that note, the text goes with it. |
+| You have no Jev key | Nothing is sent, so nothing is marked. |
+
+An older version of this plugin on another device does not know the mark. Update it before you press **Check** there.
+
+### Other notes that link to a private note or repeat it
+
+This is a help, not a promise. The plugin holds back a passage of another note when it recognizes one of these:
+
+- A link to a private note, or an embed of it. An old name of a private note counts until you close Obsidian.
+- Eight words in a row that are also in a private note. In writing without spaces, such as Chinese, each character counts as a word.
+
+It does **not** recognize:
+
+- A copy of fewer than 8 words, also when it is a whole line or a heading.
+- The same facts in other words.
+- The name of a private note without a link.
+- A line of 8 words or more that is in five or more of your other notes. The plugin takes it for a line of a template.
+
+It can also hold back a passage that gives nothing away. If a private note is made from a template, the same block of short lines in your other notes is held back, also when many notes have it. Examples are an empty form and a block of the Tasks plugin. The way out is below.
+
+It recognizes a link or a copy when Obsidian has noticed the private note. That can be a moment after a sync writes it.
+
+If a passage must not go to Jev, mark its own note.
+
+Such a passage is marked **Held back · local match**, with the reason. If the question itself, its rules or its context note has such a link or copy, Jev cannot check the question.
+To let Jev read a note that is held back, write `private: false` in the properties of that note. Then nothing in it is held back, and its links and copies can go to Jev.
+
 ## Edit the Markdown
 
 A saved query contains a `qualitative-query` code block.
@@ -91,7 +145,7 @@ context: "[[Projects/Workshop#Goals]] [[Notes/Example#^example-id]]"
 
 Context changes how Jev interprets the question. It does not restrict retrieval to that note.
 The plugin does not follow outgoing links from context notes.
-Only add context you intend to send to Jev. A note link includes the whole note.
+Only add context you intend to send to Jev. A private note cannot be context. A note link includes the whole note.
 A heading link includes that section and its subsections; a block link includes that block.
 Heading names must match exactly. Results show the context size.
 Context over 48,000 characters is rejected; choose smaller sections or blocks.
@@ -210,6 +264,9 @@ Embedding files can sync with the plugin folder; in-memory passage vectors rebui
 | Results say Local match | Add a Jev API key to check which passages answer your question. |
 | Embeddings unavailable | Try Restart local search to reload the existing model. Download search model if files are missing. Keyword retrieval remains available. |
 | The question says a note could not be read | Its passages are not in the answer. Check the file's permissions, or wait for sync. Then select **Read again**. |
+| “Jev cannot check this question” | Something in it is private. The line names it. See [Keep a note private](#keep-a-note-private). |
+| A passage is **Private** and should not be | Its line says why. Remove the word, or rename the folder. |
+| A passage is **Held back** and should not be | Its line says why. Write `private: false` in the properties of its note. |
 | Passages were not judged | They are new, or a check did not reach them. Select **Check more**, then **Check**. |
 | “Jev has not answered 6 earlier requests” | No more than six can be on their way. Wait until one is answered or fails, or quit Obsidian and open it again. **Reload app** and turning the plugin off do not end them. |
 | No passages qualify | Read the criteria and threshold; this does not prove the vault lacks useful material. |

@@ -62,6 +62,10 @@ shipped client and reports what moved:
 TYPESAFE_API_KEY=… npm run probe:batching -- docs/pipeline-runs/<run>/capture.json --sizes 1,10,25 --sample 200
 ```
 
+The probe sends no private note. A capture is not made of a question with something private in it, and leaves private
+passages out. Before each request the probe reads the notes again, on the disk of the vault that the capture names. Words
+that are not saved are not seen, so save first. A capture from before 0.6.0 does not name its vault: make a new one.
+
 It reports, per batch size: requests, seconds, input tokens, mean and maximum score drift,
 Spearman's rho against the baseline, how many passages crossed the threshold, and how much of
 the displayed selection survived. It writes `<capture>.batching.json` beside the capture and

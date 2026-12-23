@@ -1,6 +1,7 @@
 import type { Component } from "obsidian";
 import { MORE_TRIES, type CheckReport } from "./check";
 import { requestSizes } from "./jev";
+import type { Kept } from "./private-notes";
 import type { Offer, QueryStats } from "./types";
 
 /** What is happening between a question and Jev, read when it is shown. */
@@ -22,6 +23,7 @@ const MEANT = 3, APART_MS = 400;
  * a refresh does not take away a number half typed.
  */
 export class SendRequest {
+  private readonly closedEl: HTMLElement;
   private readonly endEl: HTMLElement;
   /** Which passages Jev refused, so that the reader can find them and leave them out. */
   private readonly refusedList: HTMLElement;
@@ -30,6 +32,7 @@ export class SendRequest {
   private readonly what: HTMLElement;
   private readonly detail: HTMLElement;
   private readonly rest: HTMLElement;
+  private readonly keptEl: HTMLElement;
   private readonly input: HTMLInputElement;
   private readonly after: HTMLElement;
   private readonly button: HTMLElement;
@@ -46,12 +49,14 @@ export class SendRequest {
   private refusedAt = -Infinity;
 
   constructor(owner: Component, parent: HTMLElement, button: MakeButton, private readonly check: (offer: Offer, passages: number) => boolean) {
+    this.closedEl = parent.createEl("p", { cls: "qq-send-note" });
     this.endEl = parent.createEl("p", { cls: "qq-send-note" });
     this.refusedList = parent.createEl("ul", { cls: "qq-send-note" });
     this.el = parent.createEl("details", { cls: "qq-send" });
-    this.endEl.hidden = this.refusedList.hidden = this.el.hidden = true;
+    this.closedEl.hidden = this.endEl.hidden = this.refusedList.hidden = this.el.hidden = true;
     this.summary = this.el.createEl("summary");
     this.what = this.el.createEl("p");
+    this.keptEl = this.el.createEl("p");
     this.detail = this.el.createEl("p", { cls: "qq-status" });
     const label = this.el.createEl("label", { cls: "qq-send-limit" });
     label.createSpan({ text: "Passages to check: " });
@@ -69,12 +74,14 @@ export class SendRequest {
     owner.register(() => window.clearInterval(this.looking));
   }
 
-  /** `offer` is absent when nothing waits, and while a check runs. */
-  show(offer: Offer | undefined, { report, underWay }: Sending, stats?: QueryStats): void {
+  /** `offer` is absent when nothing waits, and while a check runs. `closed` is why the question has none, though something waits. */
+  show(offer: Offer | undefined, { report, underWay }: Sending, stats?: QueryStats, closed?: Kept): void {
     const running = report?.over === false, before = this.offer;
     this.offer = running ? undefined : offer;
     const refused = report?.over ? offer?.passages.filter(({ key, alone }) => alone && report.refused.some(passage => passage.key === key)) ?? [] : [];
-    this.endEl.setText(report?.over && stats?.unjudged ? ending(report, underWay, refused.length) : "");
+    this.closedEl.setText(closed ? `Jev cannot check this question, because ${closed.why}. Nothing of it is sent. To check it, ${closed.marked ? "take that note out of the question, or remove the mark" : "change those words, or write private: false in the properties of the note that has them"}. The local matches are below.` : "");
+    this.closedEl.hidden = !closed;
+    this.endEl.setText(!closed && report?.over && (stats?.unjudged || report.kept || report.held) ? ending(report, underWay, refused.length) : "");
     this.endEl.hidden = !this.endEl.textContent;
     this.refusedList.hidden = !refused.length;
     this.refusedList.empty();
@@ -86,6 +93,9 @@ export class SendRequest {
     else if (before && !same(before, this.offer)) { this.changedAt = performance.now(); this.refusals = 0; }
     const unjudged = stats?.unjudged ?? this.offer.passages.length, changed = stats?.changed ?? 0;
     this.summary.setText(`${changed === unjudged ? `${passages(changed)} changed since Jev read ${changed === 1 ? "it" : "them"}` : `${passages(unjudged)} not judged by Jev${changed ? `, ${changed.toLocaleString()} of them changed since it read them` : ""}`}${this.el.open ? "" : " · Check more"}`);
+    const kept = stats?.private ?? 0, notes = stats?.privateNotes ?? 0, held = stats?.held ?? 0;
+    this.keptEl.setText([kept && `Not in this check: ${passages(kept)} from ${notes.toLocaleString()} private note${notes === 1 ? "" : "s"}.`, held && `Held back: ${passages(held)} that link${held === 1 ? "s" : ""} to a private note or repeat${held === 1 ? "s" : ""} one. Not every copy is recognized.`].filter(Boolean).join(" "));
+    this.keptEl.hidden = !kept && !held;
     if (!this.typed) this.input.value = String(this.offer.passages.length);
     this.describe(); this.look();
   }
@@ -150,11 +160,13 @@ function opening(text: string): string {
 }
 
 /** What the reader must know about a check that did not do all it was asked. */
-function ending({ reason, changed, repeats }: Readonly<CheckReport>, underWay: number, refused: number): string {
+function ending({ reason, changed, kept, held, repeats }: Readonly<CheckReport>, underWay: number, refused: number): string {
   return [
     reason && `${reason} Nothing more is sent.${underWay ? ` ${passages(underWay)} ${underWay === 1 ? "was" : "were"} already on the way.` : ""}`,
     reason && repeats ? `Jev was busy, so ${repeats.toLocaleString()} request${repeats === 1 ? "" : "s"} went again.` : "",
     changed ? `${passages(changed)} changed after you saw ${changed === 1 ? "it" : "them"}, so ${changed === 1 ? "it was" : "they were"} not sent.` : "",
+    kept ? `${passages(kept)} became private after you saw ${kept === 1 ? "it" : "them"}, so ${kept === 1 ? "it was" : "they were"} not sent.` : "",
+    held ? `${passages(held)} ${held === 1 ? "was" : "were"} held back, because a note that ${held === 1 ? "it links" : "they link"} to or repeat${held === 1 ? "s" : ""} became private.` : "",
     refused ? `Jev refused ${refused === 1 ? "the passage below. The next check sends it last, in" : "the passages below. The next check sends them last, each in"} a request of its own.` : "",
   ].filter(Boolean).join(" ");
 }

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import type { App, TFile } from "obsidian";
+import { MarkdownView, type App, type TFile } from "obsidian";
 import { NoteTexts } from "../src/note-texts";
 
 afterEach(() => { vi.restoreAllMocks(); });
@@ -16,4 +16,9 @@ it("does not hold a typed text for ever that no open view has", async () => {
   const { texts } = open("Saved."), now = vi.spyOn(performance, "now").mockReturnValue(0);
   texts.typed("A.md", "Typed."); now.mockReturnValue(4_000); expect(await texts.read(note)).toHaveLength(2);
   now.mockReturnValue(6_000); expect(await texts.read(note)).toEqual(["Saved."]);
+});
+it("knows what was typed before the plugin was switched on", async () => {
+  const view = (path: string, text: string) => ({ view: Object.assign(Object.create(MarkdownView.prototype), { file: { path }, getViewData: () => text }) });
+  const texts = new NoteTexts({ vault: { cachedRead: async () => "Saved.\n" }, workspace: { getLeavesOfType: () => [view("A.md", "#private\n\nSaved.\n"), view("B.md", "Saved.\r\n"), { view: {} }] } } as unknown as App);
+  texts.takeOpen(); expect(texts.unsaved("A.md")).toContain("#private"); expect(await texts.read(note)).toHaveLength(2); expect(await texts.read({ path: "B.md" } as TFile)).toEqual(["Saved.\n"]);
 });

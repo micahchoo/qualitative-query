@@ -6,3 +6,5 @@ export async function requestUrl(options: { url: string; method: string; headers
   try { json = JSON.parse(text); } catch { json = { error: text.slice(0, 400) }; }
   return { status: response.status, json };
 }
+/** Only its name is needed, for code that asks whether something is a note. */
+export class TFile {}

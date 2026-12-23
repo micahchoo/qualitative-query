@@ -3,6 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Checks } from "../src/check";
 import { FENCE, open as openQuestion } from "./open-question";
 import { held, jev, vault } from "./sending";
+import { allGoes } from "./helpers";
 import { clearNet, net } from "./wire";
 
 // A file of its own: local search shares one timer, and it must not wait for a clock that a test took away.
@@ -31,7 +32,7 @@ describe("an answer that is late", () => {
   });
   /** Checks without a view. Their pause before a second try is the real one. */
   const bare = (questions: Record<string, number>) => {
-    const checks = new Checks({ asked: async () => Object.keys(questions), context: async () => "", save: async () => {}, note: async path => [`${path} solitude .8`] }, () => {});
+    const checks = new Checks({ ...allGoes, asked: async () => Object.keys(questions), context: async () => "", save: async () => {}, note: async path => [`${path} solitude .8`] }, () => {});
     checks.use(jev(1));
     for (const [question, count] of Object.entries(questions)) checks.start({ question, asked: { question, criteria: { mode: "generic" }, contextPaths: [] }, context: "", model: "jev-1.13.0", batchSize: 1,
       passages: Array.from({ length: count }, (_, i) => ({ key: `${question}${i}`, path: `${question}${i}`, text: `${question}${i} solitude .8` })) }, count);
