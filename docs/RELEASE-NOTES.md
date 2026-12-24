@@ -1,3 +1,21 @@
+# 0.8.0
+
+**See what is new since you read the answer.** Press **Mark as read** above the passages. When you open the question again, after a day or after months, it says what came, changed or went since then.
+
+- Each passage that you did not read has a label: **New since you read**, **Changed since you read it**, or **New in this list**. The last one was in your notes before, or in a note that was not searched then. It is here now because the ranking, a score, a setting or the place where the question looks changed. **Go to the first one** and **Next new one** take you from one to the next.
+- New passages often wait behind the ones that Jev judged. The question now counts the new matches that are not in the list, and links to the best 25. It looks at as many matches as **Passages to check** says, and tells you when there are more.
+- It also names what you read and do not see now: passages that are gone, and passages that are still in your notes but not in the list.
+- Only a press on **Mark as read** makes a mark. To open the question, see it in a preview or a second pane, start Obsidian again, or sync, marks nothing. **Undo mark** takes the last mark back, until Obsidian closes or the plugin starts again.
+- The words count, not the place. A passage that you moved, copied, or gave a block ID, or whose note has another name, is not new. A new number in a list, another indent or a wider table is not news either. A ticked task is, and so is another line above an item of a nested list, because you see that line with the item.
+- When you rename a note, Obsidian writes the new name into the links to it. A passage that shows that name then reads as **Changed since you read it**.
+- Headings, nearby text that is no match itself, and embedded notes are not compared. When they are on the screen, the question says so.
+- After Obsidian starts again, the plugin cannot always tell an edited passage from another one in its place. Then it says **Changed or replaced since you read**, or it shows the passage as new and the old one as gone.
+- The marks stay on this device. What you read on your computer is still new on your phone. The plugin stores no words and no names for this, only numbers, and writes nothing in your notes. **Settings → Answers that you marked as read** shows how much there is, and **Forget all** deletes it.
+- Marking sends nothing. Jev gets text only when you press **Check**, as before.
+- If you change the words of a question, its rules or its context notes, it is another question, and you mark it anew.
+
+Saved questions, choices, settings and scores from versions 0.4.0 to 0.7.1 still load, and versions 0.7.0 and 0.7.1 open everything that 0.8.0 wrote in your vault. Touch is tested in phone emulation, not on a phone.
+
 # 0.7.1
 
 **Fixed: Keep note private could damage a note that you typed in at the same moment.** This was in versions 0.6.0 to 0.7.0. It needed one note open in two panes, with letters just typed in one of them that were not saved yet.

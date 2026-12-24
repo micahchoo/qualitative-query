@@ -158,6 +158,8 @@ export interface QueryResult {
   /** The same result with the answers that came since. Local: it searches nothing and sends nothing. */
   update?: () => QueryResult;
   candidates: Candidate[];
+  /** Every passage that was searched for this, whatever the scope. A snapshot: the index replaces it, and never changes it. */
+  corpus?: readonly Block[];
   error?: string;
   warning?: string;
   selection?: "jev" | "local";

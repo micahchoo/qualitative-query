@@ -4,6 +4,7 @@ import { parseObject, record } from "./validation";
 declare const EMBEDDING_WORKER_SOURCE: string;
 import { QueryBuilder } from "./builder";
 import { BAKED_FOLDER } from "./bake";
+import { Fingerprints } from "./fingerprints";
 import { NoteTexts } from "./note-texts";
 import { insertInNote } from "./open-note";
 import { PrivateNotes } from "./private-notes";
@@ -12,6 +13,8 @@ import { Notice, Plugin, TFile, TFolder, type MarkdownPostProcessorContext, type
 import { EmbeddingIndex } from "./embeddings";
 import { downloadEmbeddings } from "./embedding-assets";
 import { LocalRetrieval } from "./retrieval";
+import { ReadMarks } from "./read-marks";
+import { DeviceReadStore } from "./read-store";
 import { ScoreCache } from "./score-cache";
 import { VaultIndex } from "./indexer";
 import { QUERY_FENCE } from "./query";
@@ -23,10 +26,14 @@ import { scoreNamespace } from "./score-identity";
 import { withoutBlockIds } from "./markdown";
 import type { Block } from "./types";
 
+/** Where this device keeps the name of the database with what was marked as read. */
+const MARKS = "qualitative-query-read-id";
+
 export default class QualitativeQueryPlugin extends Plugin {
   settings: Settings = { ...DEFAULT_SETTINGS };
   index!: VaultIndex;
   engine!: QueryEngine;
+  marks!: ReadMarks;
   client: JevClient | null = null;
   readonly texts = new NoteTexts(this.app);
   readonly privacy = new PrivateNotes(this.app, this.texts);
@@ -91,6 +98,7 @@ export default class QualitativeQueryPlugin extends Plugin {
         await this.forgetPermissions(identity);
       } catch (error) { onError(error); }
     }
+    this.marks = this.openMarks();
     this.index = new VaultIndex(this.app.vault, () => this.exclusions());
     this.rebuildClient();
     for (const language of ["qualitative-query", "qq"]) {
@@ -126,6 +134,21 @@ export default class QualitativeQueryPlugin extends Plugin {
       await adapter.remove(path);
     }
     for (const id of ids) if (typeof id === "string") try { window.indexedDB.deleteDatabase(`qualitative-query-limits-v1-${id}`); } catch { /* No storage, so nothing was stored. */ }
+  }
+
+  /**
+   * On this device and in this vault only. Obsidian keeps the name of the database apart for each vault, so a copy of
+   * a vault does not share what was read in the first one.
+   */
+  private openMarks(): ReadMarks {
+    const kept: unknown = this.app.loadLocalStorage(MARKS), id = typeof kept === "string" && /^[a-f0-9-]{36}$/.test(kept) ? kept : crypto.randomUUID();
+    // A full storage must not stop the plugin. The marks then last until Obsidian closes.
+    if (id !== kept) try { this.app.saveLocalStorage(MARKS, id); } catch (error) { console.warn("Qualitative Query: marks will not outlast this session", error); }
+    return new ReadMarks(new DeviceReadStore(`qualitative-query-read-v1-${id}`), new Fingerprints(parseInt(id.slice(0, 8), 16)));
+  }
+  async forgetMarks(): Promise<void> {
+    await this.marks.forgetAll();
+    for (const view of this.views) view.readChanged();
   }
 
   private start(): void {
@@ -347,7 +370,7 @@ export default class QualitativeQueryPlugin extends Plugin {
     this.retrieval?.dispose();
     this.index?.dispose();
     this.corpusSource = undefined; this.corpus = [];
-    void this.scoreCache?.close();
+    void this.scoreCache?.close(); void this.marks?.close();
     for (const view of [...this.views]) view.unload();
     this.autoViews.clear();
   }

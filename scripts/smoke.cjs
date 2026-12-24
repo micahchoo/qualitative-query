@@ -43,6 +43,7 @@ const callbacks = new Map();
 // Obsidian loads plugins before it has listed the vault, then announces every note as created.
 let listed = false, whenLaidOut;
 const app = {
+  loadLocalStorage(){return null;},saveLocalStorage(){},
   secretStorage:{getSecret(){return '';},setSecret(){}},
   vault:{configDir:".custom-config",getMarkdownFiles(){return listed?[source,query]:[];},cachedRead:async f=>contents.get(f.path),read:async f=>contents.get(f.path),getAbstractFileByPath:p=>[source,query].find(f=>f.path===p),on:(event,fn)=>{callbacks.set(event,fn);return {};},offref(){}},
   metadataCache:{getFileCache:()=>null,getFirstLinkpathDest:()=>null,on:()=>({}),offref(){}},

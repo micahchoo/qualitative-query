@@ -13,6 +13,11 @@
 - **Scope**: The notes that a question looks in: those that fit the lines `folder`, `tag` and `period` of its block. Without these lines, the whole vault except Skip folders. It is not sent, and it is no part of what a score or a choice belongs to.
 - **Widen**: To let one view of a question look in the whole vault for now. The note keeps its scope.
 - **Date of a note**: Its property `date`, else the date in its name, else its property `created`. A `date` that cannot be read leaves the note without one. Never the time of its file.
+- **Mark**: A press on “Mark as read”. It says that the reader has read the passages that are on the screen for this question. Nothing else makes one. It belongs to one device.
+- **Read**: Words that stood on the screen in an answer when it was marked. For a list item, the lines above it are words too, and so is a tick. The place, the heading, the name of the note, a block ID and the number of an item do not count.
+- **New**: Words that came to the searched notes after the mark. Not the same as **new in this list**: those were there, or in a note that was not searched, and are in the answer now for another reason.
+- **Changed since you read**: A passage in the place of words that were read and are gone now. It is told as a fact only when the edit was seen or the block ID is the same. Else it is “changed or replaced”.
+- **Gone**: Words that were read, and that are in no searched note now. The plugin has no copy of them.
 - **Selection**: The ordered passages shown for a question, after the reader's choices.
 - **Choice**: A reader's decision about a question's passages: include, remove, or place. Kept in the query note.
 - **Removed passage**: A match the reader took out of the selection. It is listed, not saved, and can be put back.

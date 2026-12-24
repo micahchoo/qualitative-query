@@ -5,6 +5,8 @@ import type { Expansion, ShownPassage } from "./selection";
 import { MAX_CONTEXT_CHARS } from "./limits";
 import { passages, SendRequest, type Sending } from "./send-request";
 import { ScopeLine, type Place } from "./scope-line";
+import type { AnswerNow, Novelty } from "./news";
+import { NewsLine, NOVELTIES, type Reading } from "./news-line";
 import type { Block, Judgement, Offer, QueryResult, QuerySpec } from "./types";
 
 /** Only the fence language changes; authored source content remains intact. */
@@ -27,6 +29,9 @@ export interface PanelActions {
   readAgain(): void;
   /** Mark the note of a passage, so that none of it goes to Jev from now on. */
   keepPrivate(path: string): void;
+  /** The reader has read this answer. Kept on this device. */
+  markRead(answer: AnswerNow): void;
+  undoRead(): void;
   include(judgement: Judgement): void;
   undoInclusion(judgement: Judgement): void;
   forgetInclusion(missing: MissingInclusion): void;
@@ -49,6 +54,8 @@ export interface PanelContent {
   sending: Sending;
   /** Where the question looks. Absent when it says nothing about that. */
   place?: Place;
+  /** What came, changed or went since the reader marked the answer. Absent when there is no answer. */
+  reading?: Reading;
   /** The passage just removed, and the one it stood behind, for a way back where the reader acted. */
   undo?: { passage: RemovedPassage; key: string; after?: string };
 }
@@ -84,6 +91,9 @@ interface Row {
   judgement: Judgement;
   /** Facts that change while the passage does not: its position, its lines, its neighbours. */
   refresh(judgement: Judgement, position: number, count: number): void;
+  /** What came or changed since the reader marked the answer: in this passage, or in text that is drawn with it. `next`: another one follows. */
+  tell(own: Novelty | undefined, near: Novelty | undefined, next: boolean): void;
+  news: boolean;
 }
 
 /**
@@ -102,6 +112,7 @@ export class ResultPanel extends Component {
   private readonly stopButton: HTMLElement;
   private readonly sendRequest: SendRequest;
   private readonly scopeLine: ScopeLine;
+  private readonly newsLine: NewsLine;
   private readonly unreadableEl: HTMLElement;
   private readonly unreadableText: HTMLElement;
   private readonly liveEl: HTMLElement;
@@ -155,6 +166,7 @@ export class ResultPanel extends Component {
     this.button(this, this.unreadableEl, "read-again", "Read again", () => actions.readAgain());
     this.scopeLine = new ScopeLine(container, (parent, action, text, press) => this.button(this, parent, action, text, press), wide => actions.look(wide));
     this.sendRequest = new SendRequest(this, container, (parent, action, text, press) => this.button(this, parent, action, text, press), (offer, passages) => actions.check(offer, passages));
+    this.newsLine = new NewsLine(container, (parent, action, text, press) => this.button(this, parent, action, text, press), { mark: answer => actions.markRead(answer), undo: () => actions.undoRead(), first: () => this.toNews(-1) });
     this.toolsEl = container.createDiv({ cls: "qq-bake-actions" });
     this.saveButton = this.button(this, this.toolsEl, "save", "Save passages", () => { if (this.saveButton.getAttribute("aria-disabled") !== "true") actions.save(); });
     this.toolsEl.createEl("small", { text: " Makes a note that links to these passages. Adds block IDs to their notes." });
@@ -184,7 +196,7 @@ export class ResultPanel extends Component {
     // A held key repeats its click. That is one press, and on these controls it would take one passage after another, or send an offer that nobody read.
     this.registerDomEvent(container, "keydown", event => {
       const action = (event.target as HTMLElement).dataset?.qqAction;
-      if (event.repeat && action && ["send", "scope", "remove", "keep-private", "include", "undo", "put-back", "forget"].includes(action)) event.preventDefault();
+      if (event.repeat && action && ["send", "scope", "remove", "keep-private", "include", "undo", "put-back", "forget", "mark-read", "undo-read"].includes(action)) event.preventDefault();
     });
   }
 
@@ -254,11 +266,32 @@ export class ResultPanel extends Component {
       this.drawNotices(content);
       this.orderEl.hidden = !settled || !review.ordered;
       this.rows = this.place(this.listEl, this.rows, rows);
+      this.drawNews(settled ? content.reading : undefined, shown);
       this.drawUndo(settled ? content.undo : undefined);
       this.drawRemoved(settled ? review.removed : [], content.unreadable);
     });
     return true;
   }
+
+  private drawNews(reading: Reading | undefined, shown: ShownPassage[]): void {
+    this.newsLine.show(reading, (parent, { path, lineStart, ...block }) => {
+      this.sourceLink(this, parent, path, () => lineStart);
+      parent.createDiv({ cls: "qq-excerpt", text: excerpt({ path, lineStart, ...block }) });
+    });
+    const news = reading?.news?.shown, told = shown.map(({ judgement, covers }) => ({ own: news?.get(judgement.candidate.id), near: covers.map(({ candidate }) => news?.get(candidate.id)).find(Boolean) }));
+    const last = told.map(({ own, near }) => Boolean(own ?? near)).lastIndexOf(true);
+    this.rows.forEach((row, i) => row.tell(told[i]?.own, told[i]?.near, i < last));
+  }
+
+  /** The passage after this one that the reader has not read yet. */
+  private toNews(from: number): void {
+    const row = this.rows.find((row, i) => i > from && row.news);
+    row?.el.scrollIntoView({ block: "center" });
+    row?.el.focus({ preventScroll: true });
+  }
+
+  /** What the reader must know about a mark that was not made. */
+  tellNews(text: string): void { this.newsLine.say(text); }
 
   private drawUnreadable(paths: readonly string[]): void {
     this.unreadableEl.hidden = !paths.length;
@@ -333,6 +366,8 @@ export class ResultPanel extends Component {
     const meta = el.createDiv({ cls: "qq-result-meta" });
     const ordinal = meta.createSpan({ cls: "qq-live" });
     this.sourceLink(owner, meta, first.candidate.path, () => row.judgement.candidate.lineStart);
+    const novelty = meta.createSpan({ cls: "qq-novelty" });
+    novelty.hidden = true;
     meta.createSpan({ cls: "qq-breadcrumb", text: first.candidate.headingPath.join(" › ") });
     if (!local && !first.unjudged && !first.kept && spec.criteria.mode === "default") meta.createSpan({ text: first.contribution });
     if (first.manuallyIncluded) meta.createSpan({ text: "Manually included" });
@@ -367,6 +402,8 @@ export class ResultPanel extends Component {
       expandButton.setText(nearby ? "Hide nearby text" : "Show nearby text");
       void show(shownBlock());
     });
+    const next = this.button(owner, bar, "next-news", "Next new one", () => this.toNews(this.rows.indexOf(row)));
+    next.hidden = true;
     const arrows: Array<{ el: HTMLElement; name: string; blocked(position: number, count: number): boolean }> = [];
     if (settled) {
       if (below) this.button(owner, bar, "include", "Include passage", () => actions.include(row.judgement));
@@ -388,7 +425,13 @@ export class ResultPanel extends Component {
     }
 
     const row: Row = {
-      key, signature, el, owner, judgement: first,
+      key, signature, el, owner, judgement: first, news: false,
+      tell: (own, near, more) => {
+        row.news = Boolean(own ?? near);
+        el.toggleAttribute("data-qq-new", row.news);
+        novelty.setText(own ? NOVELTIES[own] : near ? `Nearby text: ${NOVELTIES[near].toLowerCase()}` : "");
+        novelty.hidden = !row.news; next.hidden = !row.news || !more;
+      },
       refresh: (judgement, position, count) => {
         row.judgement = judgement;
         // Text, not aria-label: Obsidian turns that into a tooltip over the whole passage.
@@ -398,7 +441,7 @@ export class ResultPanel extends Component {
           arrow.el.setAttribute("aria-disabled", String(arrow.blocked(position, count)));
         }
         const block = shownBlock();
-        if (current && drawn(block) !== current) void show(block);
+        if (current && drawn(block) !== current) { this.newsLine.changed(); void show(block); }
       },
     };
     await show(shownBlock());
@@ -481,9 +524,11 @@ export class ResultPanel extends Component {
    */
   private holding(touched: string | undefined, change: () => void): void {
     const { container } = this, doc = container.ownerDocument;
-    const gone = (el: Element) => !el.isConnected || Boolean(el.closest("[hidden]"));
+    const gone = (el: Element) => !el.isConnected || Boolean(el.closest("[hidden], .qq-held"));
     const active = doc.activeElement as HTMLElement | null;
     const focused = active && active !== container && container.contains(active) ? active : undefined;
+    // Of the marks: they belong to no passage, and a second Enter must not act on one.
+    const ofNews = Boolean(focused?.closest(".qq-news"));
     const focusedRow = focused?.closest<HTMLElement>("[data-qq-row]") ?? undefined;
     const list = focusedRow?.parentElement ?? undefined, index = list && focusedRow ? this.rowsIn(list).indexOf(focusedRow) : -1;
 
@@ -494,7 +539,8 @@ export class ResultPanel extends Component {
     if (first < 0) first = seen.findIndex(row => row.el === focusedRow && inView(row));
     if (first < 0) first = seen.findIndex(inView);
     // While Stop is on the screen it keeps its place there, before any passage: a hand may be on its way to it.
-    const stop = this.stopButton, stopBox = gone(stop) ? undefined : stop.getBoundingClientRect(), holdStop = touched === undefined && stopBox && inView(stopBox);
+    // So do the buttons of the marks just after a press on one of them.
+    const stop = this.newsLine.held() ?? this.stopButton, stopBox = gone(stop) ? undefined : stop.getBoundingClientRect(), holdStop = touched === undefined && stopBox && inView(stopBox);
     const under = this.underPointer();
     const anchor = seen[first], anchorList = anchor?.el.parentElement, slot = anchorList ? this.rowsIn(anchorList).indexOf(anchor.el) : -1;
 
@@ -512,7 +558,7 @@ export class ResultPanel extends Component {
     const now = this.underPointer();
     if (this.pointer && now && now !== under) this.arrival = { ...this.pointer, at: performance.now() };
     if (!focused || doc.activeElement === focused && !gone(focused)) return;
-    const target = gone(focused) ? this.successor(focused.dataset.qqAction, focusedRow?.dataset.qqRow ?? touched, list, index) : focused;
+    const target = !gone(focused) ? focused : ofNews ? this.container : this.successor(focused.dataset.qqAction, focusedRow?.dataset.qqRow ?? touched, list, index);
     target.focus({ preventScroll: true });
     if (touched !== undefined) target.scrollIntoView({ block: "nearest" });
   }
@@ -527,7 +573,7 @@ export class ResultPanel extends Component {
   private successor(action: string | undefined, key: string | undefined, list: HTMLElement | undefined, index: number): HTMLElement {
     // Not to a control of a passage: a second Enter would act on that. From here the next Tab reaches Stop.
     if (!key && (action === undefined || action === "send" || action === "stop")) return this.container;
-    const control = (row: HTMLElement | undefined, name = action) => row && (row.querySelector<HTMLElement>(`[data-qq-action="${name}"]`) ?? row);
+    const control = (row: HTMLElement | undefined, name = action) => row && (row.querySelector<HTMLElement>(`[data-qq-action="${name}"]:not([hidden])`) ?? row);
     const rows = list && !list.closest("[hidden]") ? this.rowsIn(list) : [];
     return control(rows.find(row => row.dataset.qqRow === key) ?? rows[Math.min(index, rows.length - 1)])
       ?? control(this.rows.find(row => row.key === key)?.el, "remove") ?? control(this.rows[0]?.el, "remove") ?? control(this.rowsIn(this.removedList)[0], "put-back") ?? this.container;

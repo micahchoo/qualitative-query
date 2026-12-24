@@ -4,7 +4,7 @@ import { bakeNote, PendingSave } from "./bake";
 import { parseQuery, QUERY_FENCE, resolveContext } from "./query";
 import { ResultPanel, type PanelActions } from "./render";
 import type { Sending } from "./send-request";
-import { expandBlock } from "./markdown";
+import { displayText, expandBlock } from "./markdown";
 import { visibleSelection, type Expansion, type ShownPassage } from "./selection";
 import { ViewState } from "./view-state";
 import { holdsBlock, type CheckReport, type Checks } from "./check";
@@ -13,6 +13,9 @@ import type { VaultIndex } from "./indexer";
 import type { NoteTexts } from "./note-texts";
 import { askedKey, type Scopes } from "./scope";
 import type { Place } from "./scope-line";
+import type { AnswerNow } from "./news";
+import type { Reading } from "./news-line";
+import type { ReadMarks } from "./read-marks";
 import type { Settings } from "./settings";
 import type { Judgement, Offer, QueryResult, QuerySpec } from "./types";
 
@@ -26,6 +29,8 @@ export interface QueryViewHost {
   client: object | null;
   texts: Pick<NoteTexts, "read">;
   scopes: Pick<Scopes, "words">;
+  /** What the reader marked as read. */
+  marks: Pick<ReadMarks, "news" | "mark" | "canUndo" | "takeBack">;
   /** Sends passages to Jev, for a press and for nothing else. */
   checks: Checks;
   /** Read again the notes that could not be read, then update every open question. */
@@ -43,6 +48,8 @@ export interface QueryViewHost {
 interface Current { base: QueryResult; spec: QuerySpec; choices: Choices; review: Review; shown: ShownPassage[]; undo?: { key: string; after?: string } }
 /** Answers come in groups. The list follows this often, so that it can be read meanwhile. */
 const FOLLOW_MS = 500;
+/** So long the passages wait for what the reader read before. Then they are shown without it. */
+const LATE_MS = 400;
 interface UnsavedEdit { spec: QuerySpec; edit: ChoiceEdit }
 /** An action on the Selection, decided against the Selection as it is when its turn comes. */
 type Decide = (now: Current) => ChoiceEdit | undefined | Promise<ChoiceEdit | undefined>;
@@ -82,6 +89,10 @@ export class QueryView extends MarkdownRenderChild {
   private where?: string;
   /** Whether the note held this query block when it was drawn. Another plugin can draw one that stands in no note. */
   private inNote = false;
+  /** A mark is being written. */
+  private marking = false;
+  /** The storage of the marks was asked, and has not answered yet. */
+  private late = false;
 
   constructor(
     private readonly plugin: QueryViewHost,
@@ -231,6 +242,44 @@ export class QueryView extends MarkdownRenderChild {
     return { review, shown: visibleSelection(review.result.judgements, spec.adjacent ?? 0, this.expand) };
   }
 
+  /** The answer beside what the reader read of it before. An answer that is only an error is none. */
+  private async reading(current: Current): Promise<Reading | undefined> {
+    const { base, spec, review, shown } = current, { index, marks, app } = this.plugin;
+    if (base.status === "error" || !base.corpus) return undefined;
+    const seen = shown.flatMap(({ judgement, covers }) => [judgement, ...covers]).map(({ candidate }) => candidate);
+    const out = new Set([...seen.map(({ id }) => id), ...review.removed.flatMap(({ judgement }) => judgement ? [judgement.candidate.id] : [])]);
+    const rest = [...review.result.judgements, ...base.beyondLimit ?? [], ...base.belowThreshold ?? []].map(({ candidate }) => candidate).filter(({ id }) => !out.has(id));
+    const answer: AnswerNow = { shown: seen, rest, corpus: base.corpus, notes: app.vault.getMarkdownFiles().map(({ path }) => path), unread: index.unreadable, skipped: index.skipped };
+    const question = questionKey(spec), stats = base.stats;
+    const about = { answer, question, passages: shown.map(({ block }) => `${block.headingPath.join("\n")}\n${displayText(block)}`), nearby: shown.some(({ judgement, block }) => block !== judgement.candidate), only: stats?.truncated ? stats.windowLimit : undefined };
+    if (this.late) return { ...about, undo: false, waiting: true };
+    const asked = marks.news(question, () => answer);
+    let timer: number | undefined;
+    try {
+      const news = await Promise.race([asked, new Promise<"late">(resolve => { timer = window.setTimeout(() => resolve("late"), LATE_MS); })]);
+      if (news !== "late") return { ...about, news, undo: marks.canUndo(question) };
+      // The passages do not wait for the storage of the marks. When it answers, or fails, the question is drawn again.
+      this.late = true;
+      const done = () => { this.late = false; if (!this.closing.signal.aborted) this.readChanged(); };
+      void asked.then(done, done);
+      return { ...about, undo: false, waiting: true };
+    } catch (error) { return { ...about, undo: false, fault: error instanceof Error ? error.message : String(error) }; }
+    finally { window.clearTimeout(timer); }
+  }
+
+  /** The reader marked a question, here or in another view. Nothing else changed, so nothing is searched again. */
+  readChanged(question?: string): void {
+    if (question === undefined || (this.current && questionKey(this.current.spec) === question)) void this.inTurn(() => this.draw()).catch(error => console.warn("Qualitative Query: the marks could not be shown", error));
+  }
+  private changeRead(work: (question: string) => Promise<boolean>, said: string): void {
+    const { current } = this;
+    if (!current || this.marking) return;
+    const question = questionKey(current.spec);
+    this.marking = true;
+    void work(question).then(did => { for (const view of this.plugin.views) view.readChanged(question); if (did) this.panel?.announce(said); },
+      (error: unknown) => this.panel?.tellNews(`This device did not keep the change. ${error instanceof Error ? error.message : String(error)}`)).finally(() => { this.marking = false; });
+  }
+
   /** One at a time, in the order asked. A failure ends its own turn and no other. */
   private inTurn(work: () => Promise<void>): Promise<void> {
     const result = this.turn.then(work);
@@ -259,7 +308,8 @@ export class QueryView extends MarkdownRenderChild {
     const { spec, review, shown } = current;
     this.dropOldStatus(panel, current);
     const passage = current.undo && review.removed.find(({ state, judgement }) => state === "active" && judgement && refKey(review.refs.get(judgement.candidate.id)!) === current.undo!.key);
-    await panel.show({ spec, review, shown, settled: true, sending: this.sending(), place: this.place(), unreadable: this.plugin.index.unreadable, undo: passage && { passage, ...current.undo! } }, touched);
+    const reading = await this.reading(current);
+    await panel.show({ spec, review, shown, settled: true, sending: this.sending(), place: this.place(), reading, unreadable: this.plugin.index.unreadable, undo: passage && { passage, ...current.undo! } }, touched);
     panel.progress(null);
   }
 
@@ -361,6 +411,8 @@ export class QueryView extends MarkdownRenderChild {
     },
     keepPrivate: path => { void this.plugin.keepPrivate(path).then(text => { this.panel?.announce(text); new Notice(text); }); },
     look: wide => this.look(wide),
+    markRead: answer => this.changeRead(question => this.plugin.marks.mark(question, answer), `Marked as read: ${count(answer.shown.length)}.`),
+    undoRead: () => this.changeRead(question => this.plugin.marks.takeBack(question), "The mark is taken back."),
     readAgain: () => { void this.plugin.readAgain(); },
     remove: key => this.act(key, ({ review, shown }) => {
       const passage = shown[position(review, shown, key)];

@@ -241,6 +241,63 @@ Results can change while a check runs. You can read, remove, move and save passa
 Expansion uses source structure and does not make another model call.
 Source links open the original note at the passage.
 
+## See what is new since you read
+
+Read the passages, then press **Mark as read** above them. The question remembers this answer. When you open it again, a line under the button says what happened since then, and each passage that you did not read has a label.
+
+| Label | What it means |
+| --- | --- |
+| **New since you read** | These words came to your searched notes after the mark. |
+| **Changed since you read it** | You read this passage, and its words, or the lines above it in a list, are different now. The plugin saw the edit, or the passage has the same block ID, or the item now stands under another line of the same note. If the old words still stand in another place, such as a copy, the edited passage is **New since you read** instead. |
+| **Changed or replaced since you read** | It stands between the same two passages as one that you read and that is gone. It can be the same passage, or another one. |
+| **New in this list** | You did not read it here, but it is not new in your notes, or its note was not searched when you marked an answer. It came into the list because the ranking, a score, a setting or the place where the question looks changed. |
+| **Nearby text: …** | The passage is shown with text around it, and that text holds a match that came or changed. |
+
+**Go to the first one** goes to the first passage with a label, and **Next new one** to the next.
+
+If a passage came while you read an answer that you did not mark yet, no passage has a label. The line then says how many came or changed since you opened the question.
+
+The number **Passages to check** in the settings says how many matches a question looks at. If there are more, the line says so, because a new match after that number is not counted.
+
+Below the line, three folded lists can appear:
+
+- **Passages that are gone.** Their words are in no searched note now: they were deleted, changed, or moved to a note that is not searched. The plugin names the note if it is still there. It kept no words, so it cannot show them.
+- **Passages that are not in this list now.** You read them, and they are still in your notes.
+- **More passages that came since then.** They match, but they are not in the list. A new passage has no score yet, so it often waits behind the ones that Jev judged. Select **Check more** to have them judged. The best 25 are named here.
+
+When you mark the answer again, all of this starts anew. The passages that came and were not in the list are not counted again. If one of them comes into the list later, it has the label **New in this list**.
+
+### What makes a mark, and what does not
+
+Only a press on **Mark as read** makes a mark. To open the question, a preview, an embed, a second pane, a restart or a sync does not. If the passages changed less than a second before the press, nothing is marked, and the question says so. **Undo mark** takes the last mark of a question back, until Obsidian closes or the plugin starts again. While the storage of the device does not answer, you see the passages without labels, and you cannot mark them.
+
+A mark belongs to the words of the question, its rules and its context notes. If you change one of these, the question has no mark. If you change its lines `folder`, `tag` or `period`, its limit or the name of its note, the mark stays.
+
+### What is compared
+
+| What you see with a passage | Is it compared? |
+| --- | --- |
+| Its words, with capitals and commas | Yes. A corrected comma is a change. |
+| The lines above an item of a nested list | Yes. If “We will keep the boat” becomes “We will sell the boat”, the items under it have changed too. |
+| A box of a task | Yes. A tick is a change, also in a line above the item. |
+| The number or the sign of an item, the width of an indent or a table, line breaks, the number of a footnote | No. Obsidian or a formatter writes these anew by itself. |
+| A link | The words that it shows are compared. The place that it leads to is not, except an address on the web. |
+| The heading, the name of the note, the block ID, the score | No. A passage that you moved is not new. |
+| Nearby text | Only a match in it, which has the label **Nearby text: …**. |
+| An embedded note or picture, or what another plugin draws | No. Only the name of the embedded file is compared. |
+
+When headings, nearby text or embeds are on the screen, the line names them as not compared.
+
+### Where the marks are
+
+They are in the local storage of Obsidian on this device, for this vault. They are not in your notes and not in the plugin folder, so a sync does not carry them. What you marked on your computer is still new on your phone.
+
+The storage holds the date of each mark, and numbers: for each passage that you read its words, its note, its neighbours and its block ID, and one for each passage in your searched notes when you last marked an answer. The words cannot be read from a number. A person who has this storage and guesses the exact words of a passage can test the guess.
+
+The number of a passage that you deleted stays until you mark a question that had it again. If you delete a question or change its words, its numbers stay, because the plugin does not know that you will not ask it again. They go when 500 other questions were marked after it, or when you select **Forget all**. A private note is searched on this device like any other, so numbers of its passages are stored too, and they never leave the device. To delete all numbers at once, use **Forget all** in **Settings → Answers that you marked as read**. The plugin remembers up to 500 questions, and forgets the one that was marked longest ago first.
+
+If the system or a person clears the storage of Obsidian, the marks are gone. The question then asks you to mark it again. It does not call everything new.
+
 ## Remove and reorder passages
 
 Select **Remove** to take a passage out of the selection. A line in its place names it and has **Put back**.
@@ -323,6 +380,8 @@ Embedding files can sync with the plugin folder; in-memory passage vectors rebui
 | “Jev cannot check this question” | Something in it is private. The line names it. See [Keep a note private](#keep-a-note-private). |
 | A passage is **Private** and should not be | Its line says why. Remove the word, or rename the folder. |
 | A passage is **Held back** and should not be | Its line says why. Write `private: false` in the properties of its note. |
+| The question forgot that you read it | You changed its words, its rules or its context notes, you are on another device, or the storage of Obsidian was cleared. Mark it again. |
+| A passage is **New**, and you only corrected a letter | Obsidian started again between the correction and now, and the passage around it changed too. The old words are in the list of passages that are gone. |
 | Passages were not judged | They are new, or a check did not reach them. Select **Check more**, then **Check**. |
 | “Jev has not answered 6 earlier requests” | No more than six can be on their way. Wait until one is answered or fails, or quit Obsidian and open it again. **Reload app** and turning the plugin off do not end them. |
 | No passages qualify | Read the criteria and threshold; this does not prove the vault lacks useful material. |

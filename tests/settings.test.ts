@@ -7,7 +7,7 @@ import { installObsidianDom } from "./dom";
 installObsidianDom();
 function tab() {
   const changes: Array<Partial<Settings>> = [];
-  const plugin = { settings: { ...DEFAULT_SETTINGS, apiKey: "lab-key", excludedFolders: "Private" }, embeddingStatus: () => "", changeSettings: async (change: Partial<Settings>) => { changes.push(change); } };
+  const plugin = { settings: { ...DEFAULT_SETTINGS, apiKey: "lab-key", excludedFolders: "Private" }, embeddingStatus: () => "", marks: { size: async () => ({ questions: 0, bytes: 0 }) }, changeSettings: async (change: Partial<Settings>) => { changes.push(change); } };
   const page = new SettingsTab({} as never, plugin as never); page.display();
   const field = (name: string) => page.containerEl.querySelector<HTMLInputElement>(`[data-name="${name}"] input`)!;
   const type = (name: string, value: string) => { for (let i = 0; i <= value.length; i++) { field(name).value = value.slice(0, i); field(name).dispatchEvent(new Event("input")); } };

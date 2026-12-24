@@ -45,6 +45,9 @@ export class VaultIndex {
   /** The notes that are in the vault and could not be read. */
   get unreadable(): string[] { return [...this.failed].filter(path => !this.isExcluded(path)).sort(); }
 
+  /** The folders that are left out. */
+  get skipped(): string[] { return this.excluded(); }
+
   /** The returned array is replaced on updates, so readers see one snapshot. */
   get blocks(): Block[] {
     this.removeExcludedFiles();

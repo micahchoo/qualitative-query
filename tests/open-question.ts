@@ -1,3 +1,4 @@
+import "fake-indexeddb/auto";
 import { TFile, TFolder, type App } from "obsidian";
 import { QueryView, type QueryViewHost } from "../src/query-view";
 import { recognize } from "../src/edited";
@@ -11,6 +12,9 @@ import { contextNow, readContextBlocks } from "../src/context";
 import type { ScoreCache } from "../src/score-cache";
 import { resultScore, transport } from "./wire";
 import { engine } from "./helpers";
+import { Fingerprints } from "../src/fingerprints";
+import { ReadMarks } from "../src/read-marks";
+import { DeviceReadStore } from "../src/read-store";
 import { installObsidianDom } from "./dom";
 
 installObsidianDom();
@@ -23,7 +27,7 @@ export const settle = async () => { for (let turn = 0; turn < 40; turn++) await 
 const scored = { get: async () => undefined, set: async () => {}, getMany: async (keys: string[]) => new Map(keys.flatMap(key => { const { passage } = JSON.parse(key); return passage === undefined ? [] : [[key, { score: resultScore(passage), contribution: "other" as const, scores: {} }] as const]; })) };
 
 /** A vault and one open question. Every passage has a score already, by the number in it, unless a test brings its own `cache`. */
-export function open(notes: Record<string, string>, { jev = true, fence = FENCE, client = (jev ? new JevClient("lab", "jev-1.13.0", 1, transport) : null) as JevClient | null, cache = scored as unknown as ScoreCache } = {}) {
+export function open(notes: Record<string, string>, { jev = true, fence = FENCE, client = (jev ? new JevClient("lab", "jev-1.13.0", 1, transport) : null) as JevClient | null, cache = scored as unknown as ScoreCache, device = crypto.randomUUID() as string } = {}) {
   const contents = new Map(Object.entries({ [QUERY]: "# Solitude\n", ...notes }));
   const files = new Map([...contents.keys()].map(path => [path, makeFile(path)]));
   let hold: Promise<void> | undefined, fault: Error | undefined;
@@ -73,8 +77,8 @@ export function open(notes: Record<string, string>, { jev = true, fence = FENCE,
   }, question => { for (const view of views) if (view.question && sameQuestion(view.question, question)) view.checkChanged(); }, async () => {});
   checks.use(client);
   const host: QueryViewHost = {
-    app, settings: { ...DEFAULT_SETTINGS }, client, texts, stopped: false, views, autoViews: new Map(), checks, scopes,
-    index: { whenReady: async () => {}, blocksForPath, unreadable: [], get blocks() { return sources(); } } as unknown as QueryViewHost["index"],
+    app, settings: { ...DEFAULT_SETTINGS }, marks: new ReadMarks(new DeviceReadStore(device), new Fingerprints(7)), client, texts, stopped: false, views, autoViews: new Map(), checks, scopes,
+    index: { whenReady: async () => {}, blocksForPath, unreadable: [], skipped: ["Queries"], get blocks() { return sources(); } } as unknown as QueryViewHost["index"],
     engine: engine(client, sources, path => readContextBlocks(app, path), "", cache, undefined, checks, privacy, scopes), readAgain: async () => {},
     keepPrivate: async path => { await privacy.mark(files.get(path)!, update => process(files.get(path)!, update)); await (view.invalidate(), view.refresh()); return "marked"; },
     writeChoices: (file, update) => process(file, update),
@@ -83,7 +87,7 @@ export function open(notes: Record<string, string>, { jev = true, fence = FENCE,
   const { view, el } = mount();
   const rows = () => Array.from(el.querySelectorAll<HTMLElement>(".qq-result")).filter(row => !row.closest(".qq-below"));
   const press = (passage: string, action: string) => rows().find(row => row.textContent!.includes(passage))!.querySelector<HTMLElement>(`[data-qq-action="${action}"]`)!;
-  const button = (text: string) => Array.from(el.querySelectorAll<HTMLElement>("button")).find(value => value.textContent === text && !value.closest("[hidden]"));
+  const button = (text: string) => Array.from(el.querySelectorAll<HTMLElement>("button")).find(value => value.textContent === text && !value.closest("[hidden], .qq-held"));
   return {
     /** From now on Obsidian does not read this note again. */
     lag: (path: string) => { lagging.set(path, contents.get(path)!); },

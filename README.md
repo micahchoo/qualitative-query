@@ -58,6 +58,12 @@ Nothing else sends text: not opening a question, not an edit, not a restart. New
 
 While Jev is checking, **Stop** ends the check. Requests already on their way to Jev, 6 at most, cannot be called back.
 
+## See what is new since you read
+
+Press **Mark as read** above the passages when you have read them. When you open the question again, it says what came, changed or went since then, and labels the passages that you did not read.
+
+Only this press makes a mark. To open a question marks nothing. The marks stay on this device, so your phone has its own. They hold numbers, not your words. See [the guide](docs/guide.md#see-what-is-new-since-you-read).
+
 ## Ask within a folder, a tag or a period
 
 Add one or more of these lines to the block of a question, or use the same fields in the dialog:
@@ -103,6 +109,7 @@ The score is a selection aid, not proof of relevance. Read the passages before y
 | Passages per request | How many passages travel to Jev together. Default: 10. Set 1 to check each on its own. |
 | Passages to show | Maximum results. The question builder uses six. |
 | Minimum Jev score | Cutoff for matching passages. The question builder uses 0.5. |
+| Answers that you marked as read | Shows how much this device remembers. **Forget all** deletes it. |
 | Skip folders | Comma-separated folders to leave out of retrieval, for every question. To keep a note from Jev and still find it, use `#private`. |
 
 Saved questions, saved selections, and the vault configuration folder are excluded automatically.
@@ -117,7 +124,7 @@ See [TypeSafe's privacy policy](https://typesafe.ai/legal/privacy-policy) for se
 Embeddings run locally. The explicit model download contacts Hugging Face and sends no vault text or Jev key.
 The worker code ships inside the plugin; no executable code is downloaded.
 To search across your vault, the plugin lists its files and reads Markdown notes outside your excluded folders. With a Jev key it also reads the notes in excluded folders, only to find which are private, and what other notes repeat of them. It does not search or send those.
-The plugin adds no telemetry. Its runtime reads vault files. It stores scores in Obsidian's local IndexedDB storage on this device. That storage holds hashes, numbers, and the name and address of the model, not your text.
+The plugin adds no telemetry. Its runtime reads vault files. It stores scores in Obsidian's local IndexedDB storage on this device. That storage holds hashes, numbers, and the name and address of the model, not your text. What you mark as read is stored there too, as numbers and dates. **Forget all** in the settings deletes the marks.
 
 ## Installation and compatibility
 

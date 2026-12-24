@@ -89,12 +89,12 @@ export class QueryEngine {
     const facts = { searchable, shortlisted: shortlist.length, overlapRemoved: shortlist.length - candidates.length,
       windowLimit, truncated: retrieval.truncated ?? false, contextChars: context.length, threshold };
     const none = { checked: 0, skipped: 0, unjudged: 0, changed: 0, passed: 0, private: 0, privateNotes: 0, held: 0 };
-    if (!candidates.length) return { status: "empty", candidates, judgements: [], stats: { ...facts, ...none }, selection: jev ? "jev" : "local", scope, closed, keeps, warning: retrieval.warning,
+    if (!candidates.length) return { status: "empty", candidates, judgements: [], stats: { ...facts, ...none }, selection: jev ? "jev" : "local", scope, corpus, closed, keeps, warning: retrieval.warning,
       ...(notes ? { error: notes.size ? "No matching passages in these notes. Search the whole vault, or try a broader question." : "No note fits, so nothing was searched. The whole vault was not searched instead." } : {}) };
     const show = spec.limit ?? limit, within = (ranked: Judgement[]) => ({ judgements: ranked.slice(0, show), beyondLimit: ranked.slice(show) });
     const ranked = [...candidates].sort((a, b) => localScore(b) - localScore(a) || a.id.localeCompare(b.id));
     const localMatch = (candidate: Candidate): Judgement => ({ candidate, score: localScore(candidate), contribution: "other", scores: {} });
-    if (!jev) return { status: "ready", selection: "local", scope, candidates, stats: { ...facts, ...none }, ...within(ranked.map(localMatch)),
+    if (!jev) return { status: "ready", selection: "local", scope, corpus, candidates, stats: { ...facts, ...none }, ...within(ranked.map(localMatch)),
       warning: [retrieval.warning, "Local matches. Add a Jev API key in settings to select and order passages by how well they answer your question."].filter(Boolean).join(" ") };
 
     // From here on, a passage is its text: a text that stands in two notes is one passage to Jev, with one score.
@@ -138,7 +138,7 @@ export class QueryEngine {
       const refusals = ({ key }: OfferedPassage) => this.checks.refused.get(key) ?? 0;
       const offer: Offer | undefined = waiting.size && !closed ? { question, asked: { question: spec.question, criteria: spec.criteria, contextPaths: spec.contextPaths }, context, model: jev.model, batchSize: jev.batchSize, passages: [...waiting.values()].sort((a, b) => refusals(a) - refusals(b)), scoresUnread: unread, ...(spec.scope ? { scope: spec.scope } : {}) } : undefined;
       const warning = [retrieval.warning, skipped && `${skipped} passage${skipped === 1 ? " is" : "s are"} too long for Jev to judge.`].filter(Boolean).join(" ") || undefined;
-      const found = { scope, candidates, belowThreshold: belowThreshold.sort(byScore), stats, warning, offer, closed, keeps, update: build };
+      const found = { scope, corpus, candidates, belowThreshold: belowThreshold.sort(byScore), stats, warning, offer, closed, keeps, update: build };
       if (!accepted.length && !belowThreshold.length) return { ...found, status: "ready", selection: "local", ...within(ranked.map(unjudgedMatch)) };
       // Something Jev did not judge is still a match to read, so only a complete check can come up empty.
       if (!accepted.length && !unjudged.length) return { ...found, status: "empty", selection: "jev", judgements: [], error: "No passages met the minimum score. Broaden the question or lower its threshold." };

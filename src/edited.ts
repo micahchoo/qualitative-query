@@ -83,7 +83,7 @@ export function recognize(old: readonly Block[], now: readonly Block[]): void {
 const plain = (block: Block): string => withoutBlockIds(block.text).trim();
 const idAtEnd = /(?:^|[ \t])\^([A-Za-z0-9-]+)[ \t]*$/;
 /** The block ID of each passage: in its first line for a list, in its last line for a paragraph, else on a line of its own below. */
-function ownIds(blocks: readonly Block[]): string[] {
+export function ownIds(blocks: readonly Block[]): string[] {
   return blocks.map(({ kind, text }, i) => {
     if (!plain(blocks[i])) return ""; // Only an ID: that of the passage above.
     const line = kind === "list" ? text.split("\n", 1)[0] : kind === "paragraph" ? text.slice(text.lastIndexOf("\n") + 1) : /^\^[A-Za-z0-9-]+\s*$/.test(blocks[i + 1]?.text ?? "") ? blocks[i + 1].text : "";

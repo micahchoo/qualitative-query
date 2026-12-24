@@ -33,7 +33,7 @@ export type ChoiceEdit =
 const INCLUSIONS = "qualitative-query-inclusions", REVIEW = "qualitative-query-review";
 const marker = /^<!-- (qualitative-query-(?:inclusions|review)): (.*?) -->$/gm;
 
-const words = (block: Block): string =>
+export const words = (block: Block): string =>
   block.text.replace(/\r\n/g, "\n").replace(/[ \t]+\^[A-Za-z0-9-]+[ \t]*$/gm, "").replace(/^\^[A-Za-z0-9-]+[ \t]*$/gm, "").trim();
 
 /** Blocks are replaced, never edited, when their note changes, so a hash lives as long as its block. */

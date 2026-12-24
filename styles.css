@@ -54,3 +54,12 @@
 .qq-send-actions { display: flex; flex-wrap: wrap; gap: 0.5em; margin: 0.5em 0; }
 .is-mobile .qq-send button, .is-mobile .qq-send-limit input { min-height: 44px; }
 .is-mobile .qq-send > summary { padding-block: 12px; margin-block: -0.4em; min-height: 44px; box-sizing: border-box; }
+.qq-news { margin-bottom: 0.75em; font-size: var(--font-ui-small); }
+.qq-news p { margin: 0.4em 0; }
+/* A button that is gone and whose place stays empty. */
+.qq-news .qq-held { visibility: hidden; }
+.qq-news li { overflow-wrap: anywhere; }
+.is-mobile .qq-news button, .is-mobile .qq-news summary { min-height: 44px; }
+.is-mobile .qq-news summary { padding-block: 12px; box-sizing: border-box; }
+.qq-novelty { color: var(--text-normal); font-weight: var(--font-semibold); }
+.qq-result[data-qq-new] { border-inline-start: 3px solid var(--interactive-accent); padding-inline-start: 0.6em; }
