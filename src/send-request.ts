@@ -6,7 +6,7 @@ import type { Offer, QueryStats } from "./types";
 
 /** What is happening between a question and Jev, read when it is shown. */
 export interface Sending { /** The check that runs, or the last one. */ report?: Readonly<CheckReport>; /** Passages at Jev without an answer. */ underWay: number }
-type MakeButton = (parent: HTMLElement, action: string, text: string, press: (event: MouseEvent) => void) => HTMLElement;
+export type MakeButton = (parent: HTMLElement, action: string, text: string, press: (event: MouseEvent) => void) => HTMLElement;
 export const passages = (count: number): string => `${count.toLocaleString()} passage${count === 1 ? "" : "s"}`;
 
 /** After the button moved, or what it sends changed, a press was perhaps meant for what was there before. */
@@ -81,7 +81,7 @@ export class SendRequest {
     const refused = report?.over ? offer?.passages.filter(({ key, alone }) => alone && report.refused.some(passage => passage.key === key)) ?? [] : [];
     this.closedEl.setText(closed ? `Jev cannot check this question, because ${closed.why}. Nothing of it is sent. To check it, ${closed.marked ? "take that note out of the question, or remove the mark" : "change those words, or write private: false in the properties of the note that has them"}. The local matches are below.` : "");
     this.closedEl.hidden = !closed;
-    this.endEl.setText(!closed && report?.over && (stats?.unjudged || report.kept || report.held) ? ending(report, underWay, refused.length) : "");
+    this.endEl.setText(!closed && report?.over && (stats?.unjudged || report.changed || report.kept || report.held) ? ending(report, underWay, refused.length) : "");
     this.endEl.hidden = !this.endEl.textContent;
     this.refusedList.hidden = !refused.length;
     this.refusedList.empty();

@@ -20,7 +20,7 @@ const MAX_ANSWERS = 10_000;
 
 /** The notes as they are now, with what is typed and not saved yet. Read just before every request. */
 export interface Now {
-  /** The questions that open views ask, in the form `questionKey` gives. */
+  /** The questions that open views ask, in the form `askedKey` gives. */
   asked(): Promise<Array<string | undefined>>;
   /** Undefined while an editor holds something else than the saved note. */
   context(paths: string[]): Promise<string | undefined>;
@@ -28,6 +28,8 @@ export interface Now {
   closed(offer: Offer): Promise<Kept | undefined>;
   /** Why this passage may not go, in a note that reads like this. Right only directly after `closed`. */
   kept(passage: OfferedPassage, texts: string[]): Kept | undefined;
+  /** Whether this note, which reads like this, still is where the question looks. */
+  inScope(offer: Offer, path: string, texts: string[]): boolean;
   /** The text on the disk and each other text in an open editor, or undefined when the note is gone or in a skipped folder. */
   note(path: string): Promise<string[] | undefined>;
   save(key: string, score: Score): Promise<void>;
@@ -231,14 +233,15 @@ export class Checks {
     catch (error) { return message(error); }
   }
 
-  private async stillThere({ notes }: Run, request: OfferedPassage[]): Promise<{ same: OfferedPassage[]; kept: number; held: number }> {
-    const same: OfferedPassage[] = [];
+  private async stillThere(run: Run, request: OfferedPassage[]): Promise<{ same: OfferedPassage[]; kept: number; held: number }> {
+    const { notes } = run, same: OfferedPassage[] = [];
     let kept = 0, held = 0;
     for (const passage of request) {
       const texts = await this.now.note(passage.path).catch(() => undefined);
       if (!texts) continue;
       const why = this.now.kept(passage, texts);
       if (why) { if (why.marked) kept++; else held++; continue; }
+      if (!this.now.inScope(run.offer, passage.path, texts)) continue;
       const read = notes.get(passage.path), note = new Map(texts.map(text => [text, read?.get(text) ?? new Set(parseMarkdown(passage.path, text).map(modelText))]));
       notes.set(passage.path, note);
       if ([...note.values()].every(passages => passages.has(passage.text))) same.push(passage);

@@ -1,3 +1,4 @@
+import { tagsIn } from "./scope";
 import { IndexWaitTimeout, waitForBlockIds, type IndexWaitOptions } from "./index-wait";
 import { createUniqueNote } from "./notes";
 import { TFile, type App } from "obsidian";
@@ -93,7 +94,8 @@ export async function bakeNote(app: App, result: QueryResult, spec: QuerySpec, q
   });
   const query = app.vault.getAbstractFileByPath(queryPath);
   const origin = query instanceof TFile ? `[Saved question](${query.path.split("/").map(encodeURIComponent).join("/")})` : queryPath;
-  const text = `# ${spec.question.replace(/\r?\n/g," ")}\n\nFrom ${origin} · ${new Date().toISOString()}\n\nThese passages stay in this order. Their text updates when the source notes change.\n\n${summary}${embeds.join("\n\n")}\n`;
+  const where = spec.scope && [["folder", spec.scope.folders], ["tag", spec.scope.tags.map(line => tagsIn(line).join(", "))], ["period", spec.scope.periods]].flatMap(([name, lines]) => (lines as string[]).map(line => `${name as string}: ${line}`));
+  const text = `# ${spec.question.replace(/\r?\n/g," ")}\n\nFrom ${origin} · ${new Date().toISOString()}\n\nThese passages stay in this order. Their text updates when the source notes change.\n\n${where?.length ? `The question looked only here, not in the whole vault: ${where.join("; ")}.\n\n` : ""}${summary}${embeds.join("\n\n")}\n`;
   return createUniqueNote(app,BAKED_FOLDER,spec.question,text);
   };
   return finish();

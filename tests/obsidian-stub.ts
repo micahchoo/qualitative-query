@@ -19,6 +19,12 @@ export class Setting {
 export class Plugin { constructor(public app: unknown) {} }
 export class PluginSettingTab { containerEl = document.createElement("div"); hide(): void {} }
 export class TFile { stat = { mtime: 1 }; constructor(public path: string) {} get extension(): string { return this.path?.split(".").pop() ?? ""; } }
+export class TFolder { constructor(public path: string) {} }
+/** As Obsidian's: the tags in the text and those in the properties, each with its #. */
+export function getAllTags(cache: { tags?: Array<{ tag: string }>; frontmatter?: Record<string, unknown> }): string[] {
+  const listed = [cache.frontmatter?.tags, cache.frontmatter?.tag].flat().flatMap(value => typeof value === "string" ? value.split(/[\s,]+/) : []).filter(Boolean);
+  return [...cache.tags?.map(({ tag }) => tag) ?? [], ...listed.map(tag => tag.startsWith("#") ? tag : `#${tag}`)];
+}
 export class Component {
   private children: Component[] = [];
   private cleanups: Array<() => void> = [];

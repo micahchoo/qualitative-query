@@ -124,7 +124,7 @@ function retain(heap: TopK<Scored>, block: Block, score: number): void {
   if (!cutoff || score > cutoff.score || (score === cutoff.score && block.id.localeCompare(cutoff.block.id) < 0)) heap.add({ block, score });
 }
 
-function* rankedMatches(question: string, corpus: SearchCorpus, limit: number): Generator<void, Candidate[]> {
+function* rankedMatches(question: string, corpus: SearchCorpus, limit: number, notes?: ReadonlySet<string>): Generator<void, Candidate[]> {
   const terms = new Set(queryHashes(question));
   if (!terms.size) return [];
   const frequencies = new Map<number, number>();
@@ -150,6 +150,7 @@ function* rankedMatches(question: string, corpus: SearchCorpus, limit: number): 
       if (visited[index]) continue;
       visited[index] = 1;
       const block = corpus.blocks[index], info = metadata.get(block)!;
+      if (notes && !notes.has(block.path)) continue;
       let score = 0, matched = 0;
       // Original document token order preserves even floating-point tie behavior.
       for (let i = 0; i < info.terms.length; i += 2) {
@@ -180,10 +181,10 @@ function* rankedMatches(question: string, corpus: SearchCorpus, limit: number): 
   return [...distinct.sorted(), ...duplicates.sorted()].slice(0, count).map(value => ({ ...value.block, lexicalScore: value.score }));
 }
 
-/** Reuse corpus statistics/postings and share one cooperative budget across views. */
-export async function shortlistAsync(question: string, blocks: Block[], limit: number, signal?: AbortSignal): Promise<Candidate[]> {
+/** Reuse corpus statistics/postings and share one cooperative budget across views. With `notes`, only passages of these notes; each scores as it does in the whole vault. */
+export async function shortlistAsync(question: string, blocks: Block[], limit: number, signal?: AbortSignal, notes?: ReadonlySet<string>): Promise<Candidate[]> {
   const corpus = await searchCorpus(blocks, signal);
-  return cooperative(rankedMatches(question, corpus, limit), signal);
+  return cooperative(rankedMatches(question, corpus, limit, notes), signal);
 }
 
 /** Reuse the corpus lookup rather than allocating one full-vault map per query. */

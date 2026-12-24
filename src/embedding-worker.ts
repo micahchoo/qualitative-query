@@ -1,3 +1,4 @@
+import { noteOf } from "./block-id";
 import { TopK } from "./top-k";
 import { record } from "./validation";
 import { cosine, StaticEmbeddings } from "./static-embeddings";
@@ -28,9 +29,11 @@ worker.onmessage = ({ data }) => {
       }
     } else if (type === "search") {
       if (typeof data.question !== "string" || typeof data.limit !== "number" || !Number.isInteger(data.limit) || data.limit < 1) throw new Error("Invalid search request.");
+      const notes = Array.isArray(data.notes) ? new Set(data.notes as unknown[]) : undefined;
       const query = model.encode(data.question);
       const best = new TopK<{ id: string; score: number }>(data.limit, (a, b) => b.score - a.score || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
       for (const [key, vector] of vectors) {
+        if (notes && !notes.has(noteOf(key))) continue;
         const score = cosine(query, vector);
         if (score < 0.15) continue;
         best.add({ id: key, score });

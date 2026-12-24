@@ -59,6 +59,60 @@ One press makes one check. It sends the passages in the offer as they were on th
 
 The offer counts passages and characters, not money. TypeSafe charges for input tokens, and only Jev can count them; after a check, the result counts show how many it read. See [TypeSafe's prices](https://docs.typesafe.ai/pricing).
 
+## Ask within a folder, a tag or a period
+
+A question looks in the whole vault, except **Skip folders**. To look only in some notes, write one or more of these lines in its block, or open **Look only in some notes** in the dialog **Ask your vault**.
+
+| Line | Notes that fit |
+| --- | --- |
+| `folder: Projects/Harbour` | Those in this folder and in the folders in it. Write the path from the top of the vault. Capitals do not matter, unless two folders differ only in capitals. |
+| `tag: #budget` | Those with this tag or a tag nested in it, such as `#budget/2025`, in the text or in the properties. The `#` and capitals do not matter. A `#` that stands alone begins a remark: `tag: #budget # only this`. |
+| `period: 2025-03 to 2025-05` | Those with a date from 1 March to 31 May 2025. Also `2025`, `2025-03`, `2025-03-14`, `since 2025-03`, and `until 2025-05`. |
+
+The block also needs a line `question:`. For two folders, write two lines `folder:`. A note that fits one of them fits. For tags you can also write `tag: #a, #b`. With lines of different kinds, a note must fit each kind.
+
+Above the offer, the question says where it looks and how many notes and passages remain. Only these passages are offered to Jev. The lines themselves are not sent. Context notes that you name in `context` go with each request, wherever they are.
+
+### The date of a note
+
+The plugin takes the first of these that it finds:
+
+1. A property `date` that has a value. **It decides, also when the plugin cannot read it.** Then the note fits no period, and no other date takes its place.
+2. A date in the name of the note, such as `2025-03-14`, `2025.03.14`, or `20250314`.
+3. A property `created`, `created_at`, `date created`, or `creation date`.
+
+If one of them has two dates, the first counts. The time of the file never counts, because a sync or a copy changes it.
+
+In a property, the plugin reads a full day as numbers, when it has only one meaning:
+
+| Written | Read as |
+| --- | --- |
+| `2025-03-14`, `2025/3/14`, `2025.03.14`, `20250314`, also with a time after it | 14 March 2025 |
+| `14/03/2025`, `14.03.2025`, `03/14/2025` | 14 March 2025, because there is no month 14 |
+| `1848-02-24` | 24 February 1848. Without marks between the numbers, only the years 1900 to 2099 are read |
+| `03/04/2025`, `3.4.2025` | Not read: it can be 3 April or 4 March |
+| `14 March 2025`, `2025-03`, `2025-02-30`, `{{date}}` | Not read |
+
+The question says how many notes it leaves out because their date cannot be read, and how many have no date. It lists the first 50 of each, and shows the date that it cannot read.
+
+### Widen and narrow
+
+**Search the whole vault** widens the question in this view, with one press. **Use the narrow question again** goes back. The note does not change. When you open the question again, it looks where its lines say. While Jev is checking, wait or select **Stop** first.
+
+Scores, removed passages, passages that you included, and your order are the same in both. Nothing is sent when you widen or narrow. In the whole vault, other passages can match better, so some passages that Jev judged can be out of the shortlist. They are there again when you narrow the question.
+
+| What happens | Result |
+| --- | --- |
+| The folder does not exist, or you renamed it | The question says so and searches nothing. It names the new folder if you renamed it in Obsidian since the plugin started. Change the line. |
+| A line has no value, or a period cannot be read | The question says so and searches nothing. |
+| One of two folders does not exist | The question searches the other, and names the one that is missing. |
+| No note has the tag, or only notes that are not searched have it | The question says which of the two. |
+| The folder is in **Skip folders** | It is not searched, and the question says so. |
+| You move a note out of the folder during a check | Its passages that are still here are not sent. The same holds when you take out its tag or change its date. |
+| A property `folder`, `tag` or `period` is in the note of the question | It does nothing. The question warns you that the whole vault is searched. Write the line in the block. A property `tags` is for the note itself, and gives no warning. |
+| Your question has no `question:` in front, and one of its lines begins with `folder:`, `tag:` or `period:` | The block is one question in plain words, as before. A warning says that the whole vault is searched. |
+| You open the question with version 0.6.0 or older | It shows “Unknown query field”, and searches and sends nothing. |
+
 ## Keep a note private
 
 **A note with the mark never goes to Jev.** Local search still finds it. The mark is the word **private**, in one of three places:
@@ -102,9 +156,9 @@ It does **not** recognize:
 - A copy of fewer than 8 words, also when it is a whole line or a heading.
 - The same facts in other words.
 - The name of a private note without a link.
-- A line of 8 words or more that is in five or more of your other notes. The plugin takes it for a line of a template.
+- A line of 8 words or more that is in five or more of your other notes, or a block of several lines that is there word for word. The plugin takes it for a part of a template.
 
-It can also hold back a passage that gives nothing away. If a private note is made from a template, the same block of short lines in your other notes is held back, also when many notes have it. Examples are an empty form and a block of the Tasks plugin. The way out is below.
+It can also hold back a passage that gives nothing away. If a private note is made from a template, the same block of short lines is held back in your other notes when fewer than five of them have it. The way out is below.
 
 It recognizes a link or a copy when Obsidian has noticed the private note. That can be a moment after a sync writes it.
 
@@ -132,6 +186,7 @@ For an automatic query in the query folder, the filename supplies the question w
 | `threshold` | Minimum Jev score from zero to one |
 | `adjacent` | Number of neighbouring structural units to include, from zero to five |
 | `context` | Explicit note, heading, or block links |
+| `folder`, `tag`, `period` | Where to look. See [Ask within a folder, a tag or a period](#ask-within-a-folder-a-tag-or-a-period) |
 
 With no explicit mode or authored rubric, questions such as “What defines conflict?” use definition ordering.
 Builder presets explicitly use generic mode, including the Definitions preset.
@@ -143,7 +198,7 @@ Generic mode sorts by score. Default mode sorts definitions, conditions, then di
 context: "[[Projects/Workshop#Goals]] [[Notes/Example#^example-id]]"
 ```
 
-Context changes how Jev interprets the question. It does not restrict retrieval to that note.
+Context changes how Jev interprets the question. It does not restrict retrieval to that note. To do that, use `folder`, `tag` or `period`.
 The plugin does not follow outgoing links from context notes.
 Only add context you intend to send to Jev. A private note cannot be context. A note link includes the whole note.
 A heading link includes that section and its subsections; a block link includes that block.
@@ -264,6 +319,7 @@ Embedding files can sync with the plugin folder; in-memory passage vectors rebui
 | Results say Local match | Add a Jev API key to check which passages answer your question. |
 | Embeddings unavailable | Try Restart local search to reload the existing model. Download search model if files are missing. Keyword retrieval remains available. |
 | The question says a note could not be read | Its passages are not in the answer. Check the file's permissions, or wait for sync. Then select **Read again**. |
+| The question finds nothing, and says “No note fits” | One of its lines `folder:`, `tag:` or `period:` lets no note in. The text above says which. |
 | “Jev cannot check this question” | Something in it is private. The line names it. See [Keep a note private](#keep-a-note-private). |
 | A passage is **Private** and should not be | Its line says why. Remove the word, or rename the folder. |
 | A passage is **Held back** and should not be | Its line says why. Write `private: false` in the properties of its note. |

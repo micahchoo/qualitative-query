@@ -133,6 +133,12 @@ describe("the help: a passage of another note", () => {
     const v = vault({ ...notes, ...all, "Daily/P.md": `#private\n\n- [ ] ${line}\n- [ ] ${secret}` }); expect(await v.kept(`- [x] ${line}`)).toBeTruthy();
     v.write("Notes/A.md", `- [x] ${line}`); expect(await v.kept(`- [x] ${line}`)).toBeUndefined(); expect(await v.kept(`- [x] ${line}\n- The doctor said on Tuesday that the pain`)).toBeTruthy(); v.write("Daily/0.md", "x"); expect(await v.kept(`- [x] ${line}`)).toBeTruthy();
   });
+  it("goes when it is a block of short lines that stands word for word in five public notes, and only that block goes", async () => {
+    const block = "```tasks\nnot done\ndue before tomorrow\nsort by priority\n```", all = Object.fromEntries(Array.from({ length: 4 }, (_, i) => [`Daily/${i}.md`, `Day ${i}\n\n${block}\n`]));
+    const v = vault({ ...notes, ...all, "Daily/P.md": `#private\n\n${block}\n\n${secret}` }); expect(await v.kept(block)).toBeTruthy();
+    v.write("Notes/A.md", `> ${block.replaceAll("\n", "\n> ")} ^id\n`); expect(await v.kept(block)).toBeUndefined(); expect(await v.kept(`${block}\n\nThe doctor said on Tuesday that the pain`)).toBeTruthy(); expect(await v.kept(`${block}\nThe doctor said on Tuesday that the pain`)).toBeTruthy();
+    expect(await v.kept(block.replace("tomorrow", "tomorrow and so"))).toBeUndefined(); expect(await v.kept(block.replace("\nsort", " sort"))).toBeTruthy(); v.write("Daily/0.md", "x"); expect(await v.kept(block)).toBeTruthy();
+  });
   it("is found in writing without spaces", async () => {
     const v = vault({ "Notes/A.md": "x", "Private/B.md": "医生星期二说我左膝的疼痛不会消失。" }); expect(await v.why("他说:我左膝的疼痛不会消失")).toBeTruthy(); expect(await v.why("今天天气很好我们去公园")).toBeUndefined();
   });

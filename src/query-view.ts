@@ -11,6 +11,8 @@ import { holdsBlock, type CheckReport, type Checks } from "./check";
 import type { QueryEngine } from "./engine";
 import type { VaultIndex } from "./indexer";
 import type { NoteTexts } from "./note-texts";
+import { askedKey, type Scopes } from "./scope";
+import type { Place } from "./scope-line";
 import type { Settings } from "./settings";
 import type { Judgement, Offer, QueryResult, QuerySpec } from "./types";
 
@@ -23,6 +25,7 @@ export interface QueryViewHost {
   /** Null when no Jev key is set: the view says so and shows local matches. */
   client: object | null;
   texts: Pick<NoteTexts, "read">;
+  scopes: Pick<Scopes, "words">;
   /** Sends passages to Jev, for a press and for nothing else. */
   checks: Checks;
   /** Read again the notes that could not be read, then update every open question. */
@@ -71,8 +74,12 @@ export class QueryView extends MarkdownRenderChild {
   private following?: number;
   /** The check this view started. Its end is said aloud, because a screen reader does not see the button go. */
   private toldOf?: Readonly<CheckReport>;
-  /** The question this view asks, in the form `questionKey` gives. */
+  /** The question this view asks and where it looks, in the form `askedKey` gives. */
   question?: string;
+  /** The reader widened the question in this view. Only here and only until it closes: the note goes on saying where to look. */
+  private wide = false;
+  /** Where the note says that the question looks, in words. */
+  private where?: string;
   /** Whether the note held this query block when it was drawn. Another plugin can draw one that stands in no note. */
   private inNote = false;
 
@@ -125,10 +132,12 @@ export class QueryView extends MarkdownRenderChild {
       if (!current()) return;
       spec.contextPaths = [...resolveContext(this.plugin.app, file, spec.contextPaths)];
       // The answer to this question stays up, and usable, until a newer one is complete.
-      this.question = questionKey(spec);
-      if (this.current && questionKey(this.current.spec) !== this.question) this.closePanel();
+      this.where = spec.scope && this.plugin.scopes.words(spec.scope);
+      if (this.wide) spec.scope = undefined;
+      const before = this.question, asked = this.question = askedKey(spec);
+      if (this.current && questionKey(this.current.spec) !== questionKey(spec)) this.closePanel();
       const panel = this.openPanel(), { settings } = this.plugin;
-      if (!this.current) panel.progress("Finding passages locally…");
+      if (!this.current || before !== asked) panel.progress("Finding passages locally…");
       const placed = await placedIds(readChoices(text, spec), path => this.plugin.index.blocksForPath(path));
       const result = await this.plugin.engine.run(spec, settings.candidateLimit, settings.resultLimit, spec.threshold ?? settings.threshold, run.signal, placed, file.path);
       if (!current()) return;
@@ -149,7 +158,7 @@ export class QueryView extends MarkdownRenderChild {
       const asked = new Set(texts.map(text => {
         if (this.blockSource === undefined ? QUERY_FENCE.test(text) : this.inNote && !holdsBlock(text, this.blockSource)) return undefined;
         const spec = parseQuery(file.path, text, this.plugin.settings.queryFolder, this.blockSource);
-        return questionKey({ ...spec, contextPaths: [...resolveContext(this.plugin.app, file, spec.contextPaths)] });
+        return askedKey({ ...spec, scope: this.wide ? undefined : spec.scope, contextPaths: [...resolveContext(this.plugin.app, file, spec.contextPaths)] });
       }));
       // An editor and the saved note that disagree ask nothing yet.
       return asked.size === 1 ? [...asked][0] : undefined;
@@ -159,7 +168,7 @@ export class QueryView extends MarkdownRenderChild {
   /** A check of this question started, went on or ended. */
   checkChanged(): void {
     const sending = this.sending();
-    this.panel?.sending(sending);
+    this.panel?.sending(sending, this.place());
     if (this.toldOf && this.toldOf === sending.report && this.toldOf.over) {
       this.panel?.announce(this.toldOf.reason ? `${this.toldOf.reason} Nothing more is sent.` : `The check is done. Jev judged ${count(this.toldOf.answered)}.${this.toldOf.kept + this.toldOf.held ? ` ${count(this.toldOf.kept + this.toldOf.held)} did not go, because a note became private.` : ""}`);
       this.toldOf = undefined;
@@ -180,6 +189,20 @@ export class QueryView extends MarkdownRenderChild {
   private sending(): Sending {
     const { question, plugin: { checks } } = this;
     return question === undefined ? { underWay: 0 } : { report: checks.report(question), underWay: checks.underWayFor(question) };
+  }
+
+  private place(): Place | undefined {
+    const { where, question, plugin: { checks } } = this;
+    return where === undefined ? undefined : { words: where, wide: this.wide, ...(question !== undefined && checks.running(question) ? { busy: "Not while Jev checks. Wait, or select Stop." } : {}) };
+  }
+
+  /** Until the new answer is there, the offer on screen is that of another place, and `check` refuses it. */
+  private look(wide: boolean): void {
+    if (wide === this.wide || (this.question !== undefined && this.plugin.checks.running(this.question))) return;
+    this.wide = wide; this.question = undefined;
+    this.plugin.checks.revision++;
+    this.invalidate();
+    void this.refresh().then(() => { const scope = this.current?.base.scope; if (this.wide === wide) this.panel?.announce(scope ? `Looks in ${scope.notes.size} of ${scope.of} notes.` : "Looks in the whole vault."); });
   }
 
   private queryFile(): TFile {
@@ -236,7 +259,7 @@ export class QueryView extends MarkdownRenderChild {
     const { spec, review, shown } = current;
     this.dropOldStatus(panel, current);
     const passage = current.undo && review.removed.find(({ state, judgement }) => state === "active" && judgement && refKey(review.refs.get(judgement.candidate.id)!) === current.undo!.key);
-    await panel.show({ spec, review, shown, settled: true, sending: this.sending(), unreadable: this.plugin.index.unreadable, undo: passage && { passage, ...current.undo! } }, touched);
+    await panel.show({ spec, review, shown, settled: true, sending: this.sending(), place: this.place(), unreadable: this.plugin.index.unreadable, undo: passage && { passage, ...current.undo! } }, touched);
     panel.progress(null);
   }
 
@@ -316,6 +339,7 @@ export class QueryView extends MarkdownRenderChild {
 
   /** The one way for text to leave. `offer` is what the panel had on screen when it was pressed. */
   private check(offer: Offer, passages: number): boolean {
+    if (offer.question !== this.question) return false;
     const { checks } = this.plugin, started = checks.start(offer, passages);
     this.toldOf = started ? checks.report(offer.question) : undefined;
     if (!this.toldOf) return started;
@@ -336,6 +360,7 @@ export class QueryView extends MarkdownRenderChild {
       this.panel?.announce(`Stopped. Nothing more is sent.${left ? ` ${count(left)} ${left === 1 ? "is" : "are"} already on the way to Jev.` : ""}`);
     },
     keepPrivate: path => { void this.plugin.keepPrivate(path).then(text => { this.panel?.announce(text); new Notice(text); }); },
+    look: wide => this.look(wide),
     readAgain: () => { void this.plugin.readAgain(); },
     remove: key => this.act(key, ({ review, shown }) => {
       const passage = shown[position(review, shown, key)];

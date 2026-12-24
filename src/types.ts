@@ -1,4 +1,5 @@
 import type { Kept } from "./private-notes";
+import type { Look, Scope } from "./scope";
 
 export type Contribution = "definition" | "condition" | "distinction" | "other";
 
@@ -18,6 +19,12 @@ export interface QuerySpec {
   limit?: number;
   threshold?: number;
   adjacent?: number;
+  /** Where the question looks. Absent: in the whole vault. */
+  scope?: Scope;
+  /** A line that looks like a part of a scope and was read as words of the question. */
+  stray?: string;
+  /** Properties of the question note that look like a part of a scope. They do nothing. */
+  aside?: string[];
 }
 
 export interface Block {
@@ -109,6 +116,9 @@ export interface QueryStats {
 /** What Jev said about one passage. */
 export type Score = Pick<Judgement, "score" | "contribution" | "scores">;
 
+/** What a scope let in, and its passages beside those of the whole vault. */
+export interface Scoped extends Look { passages: number; ofPassages: number }
+
 /** One passage of an offer: the exact text that Jev would read. */
 export interface OfferedPassage { /** The key its score is stored under. */ key: string; path: string; text: string; /** Jev refused it before, so it goes in a request of its own. */ alone?: true }
 
@@ -117,13 +127,15 @@ export interface OfferedPassage { /** The key its score is stored under. */ key:
  * read again: a check sends from this, or does not send. Best local match first; a repeated text once.
  */
 export interface Offer {
-  /** The question, in the form `questionKey` gives. */
+  /** The question and where it looks, in the form `askedKey` gives. */
   question: string;
   asked: Pick<QuerySpec, "question" | "criteria" | "contextPaths">;
   context: string;
   model: string;
   batchSize: number;
   passages: OfferedPassage[];
+  /** Where the question looks. It is not sent. A note that does not fit it any more is not sent either. */
+  scope?: Scope;
   /** Saved scores could not be read, so some of these may have been judged before. */
   scoresUnread?: boolean;
 }
@@ -137,6 +149,8 @@ export interface QueryResult {
   stats?: QueryStats;
   /** What a press of “Check” would send. Absent without a key, and when nothing is left to send. */
   offer?: Offer;
+  /** Of a question with a scope: what it let in. */
+  scope?: Scoped;
   /** Why Jev cannot check this question at all: something in it is private. */
   closed?: Kept;
   /** Why this passage does not go to Jev now, or nothing. For passages that a choice brings back. */

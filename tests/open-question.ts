@@ -1,4 +1,4 @@
-import { TFile, type App } from "obsidian";
+import { TFile, TFolder, type App } from "obsidian";
 import { QueryView, type QueryViewHost } from "../src/query-view";
 import { recognize } from "../src/edited";
 import { parseMarkdown } from "../src/markdown";
@@ -6,6 +6,7 @@ import { DEFAULT_SETTINGS } from "../src/settings";
 import { Checks } from "../src/check";
 import { JevClient } from "../src/jev";
 import { PrivateNotes } from "../src/private-notes";
+import { sameQuestion, Scopes } from "../src/scope";
 import { contextNow, readContextBlocks } from "../src/context";
 import type { ScoreCache } from "../src/score-cache";
 import { resultScore, transport } from "./wire";
@@ -33,10 +34,19 @@ export function open(notes: Record<string, string>, { jev = true, fence = FENCE,
   };
   const read = async (file: TFile) => contents.get(file.path)!;
   const created: string[] = [];
+  const makeFolder = (path: string) => new (TFolder as unknown as new (path: string) => TFolder)(path);
+  const folders = () => [...new Set([...contents.keys()].flatMap(path => path.split("/").slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join("/"))))];
+  /** What Obsidian has read of each note: `[]` between square brackets are not lists here, only words. */
+  const lagging = new Map<string, string>();
+  const cacheOf = (file: TFile) => {
+    const text = lagging.get(file.path) ?? contents.get(file.path)!, head = /^---\n([^]*?)\n---\n/.exec(text)?.[1];
+    return { blocks: Object.fromEntries([...text.matchAll(/\^(\S+)$/gm)].map(match => [match[1], {}])), tags: [...text.matchAll(/(?:^|\s)(#[^\s#]+)/g)].map(match => ({ tag: match[1] })),
+      ...(head ? { frontmatter: Object.fromEntries(head.split("\n").map(line => [line.split(":")[0], line.slice(line.indexOf(":") + 1).trim()])) } : {}) };
+  };
   const app = {
-    vault: { getMarkdownFiles: () => [...files.values()], getAbstractFileByPath: (path: string) => files.get(path) ?? (path === "Baked queries" ? {} : null), read, cachedRead: read, process,
+    vault: { getMarkdownFiles: () => [...files.values()], getAllLoadedFiles: () => [...files.values(), ...folders().map(makeFolder)], getAbstractFileByPath: (path: string) => files.get(path) ?? (path === "Baked queries" ? {} : folders().includes(path) ? makeFolder(path) : null), read, cachedRead: read, process,
       create: async (path: string, text: string) => { created.push(text); contents.set(path, text); const file = makeFile(path); files.set(path, file); return file; } },
-    metadataCache: { getFirstLinkpathDest: (path: string) => files.get(path) ?? null, getFileCache: (file: TFile) => ({ blocks: Object.fromEntries([...contents.get(file.path)!.matchAll(/\^(\S+)$/gm)].map(match => [match[1], {}])) }), on: () => ({}), offref() {} },
+    metadataCache: { getFirstLinkpathDest: (path: string) => files.get(path) ?? null, getFileCache: cacheOf, on: () => ({}), offref() {} },
     fileManager: { generateMarkdownLink: (file: TFile, _from: string, id: string) => `[[${file.path}${id}]]` },
     workspace: { getLeaf: () => ({ openFile: async () => {} }) },
   } as unknown as App;
@@ -51,20 +61,21 @@ export function open(notes: Record<string, string>, { jev = true, fence = FENCE,
   /** Words typed in an open editor and not saved yet, by path. */
   const unsaved = new Map<string, string>(), texts = { read: async (file: TFile) => [contents.get(file.path)!, ...unsaved.has(file.path) ? [unsaved.get(file.path)!] : []], unsaved: (path: string) => unsaved.get(path) };
   const privacy = new PrivateNotes(app, texts);
+  const scopes = new Scopes(app, path => !path.startsWith("Notes/"));
   /** As the plugin does when Obsidian says that a note changed. */
   const touched = (path: string) => { privacy.changed(path); checks.revision++; };
   const checks: Checks = new Checks({
     closed: offer => privacy.offer(offer, [...views].filter(view => view.question === offer.question).map(view => view.path)),
     kept: ({ path, text }, texts) => privacy.passage(path, text, texts),
     asked: () => Promise.all([...views].map(view => view.asked())),
-    context: paths => contextNow(app, paths, texts),
+    context: paths => contextNow(app, paths, texts), inScope: ({ scope }, path, texts) => !scope || scopes.holds(scope, path, texts),
     note: async path => { const file = files.get(path); return file && texts.read(file); }, save: (key, score) => cache.set(key, score),
-  }, question => { for (const view of views) if (view.question === question) view.checkChanged(); }, async () => {});
+  }, question => { for (const view of views) if (view.question && sameQuestion(view.question, question)) view.checkChanged(); }, async () => {});
   checks.use(client);
   const host: QueryViewHost = {
-    app, settings: { ...DEFAULT_SETTINGS }, client, texts, stopped: false, views, autoViews: new Map(), checks,
+    app, settings: { ...DEFAULT_SETTINGS }, client, texts, stopped: false, views, autoViews: new Map(), checks, scopes,
     index: { whenReady: async () => {}, blocksForPath, unreadable: [], get blocks() { return sources(); } } as unknown as QueryViewHost["index"],
-    engine: engine(client, sources, path => readContextBlocks(app, path), "", cache, undefined, checks, privacy), readAgain: async () => {},
+    engine: engine(client, sources, path => readContextBlocks(app, path), "", cache, undefined, checks, privacy, scopes), readAgain: async () => {},
     keepPrivate: async path => { await privacy.mark(files.get(path)!, update => process(files.get(path)!, update)); await (view.invalidate(), view.refresh()); return "marked"; },
     writeChoices: (file, update) => process(file, update),
   };
@@ -74,7 +85,9 @@ export function open(notes: Record<string, string>, { jev = true, fence = FENCE,
   const press = (passage: string, action: string) => rows().find(row => row.textContent!.includes(passage))!.querySelector<HTMLElement>(`[data-qq-action="${action}"]`)!;
   const button = (text: string) => Array.from(el.querySelectorAll<HTMLElement>("button")).find(value => value.textContent === text && !value.closest("[hidden]"));
   return {
-    view, el, host, contents, unsaved, files, checks, created, mount, rows, press, button,
+    /** From now on Obsidian does not read this note again. */
+    lag: (path: string) => { lagging.set(path, contents.get(path)!); },
+    view, el, host, contents, unsaved, files, checks, scopes, created, mount, rows, press, button,
     words: () => rows().map(row => row.querySelector(".qq-source-content")!.textContent!.replace(/ solitude.*/, "")),
     removed: () => Array.from(el.querySelectorAll(".qq-removed:not([hidden]) .qq-removed-passage")).map(row => row.textContent!),
     note: () => contents.get(QUERY)!,

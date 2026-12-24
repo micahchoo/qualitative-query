@@ -29,6 +29,10 @@ function links(value: unknown): string[] {
 /** A fenced query block, by its opening fence: the languages this plugin renders. */
 export const QUERY_FENCE = /^ {0,3}(?:`{3,}|~{3,})(?:qualitative-query|qq)\s*$/m;
 
+/** The lines that say where a question looks, in any capitals. Only in the block: the properties of a note can use these names for something else. */
+const SCOPE_LINES = new Map<string, "folders" | "tags" | "periods">([["folder", "folders"], ["folders", "folders"], ["tag", "tags"], ["tags", "tags"], ["period", "periods"], ["periods", "periods"]]);
+const placeOf = (name: string) => SCOPE_LINES.get(name.toLowerCase());
+
 export function parseQuery(path: string, text: string, folder: string, blockSource?: string): QuerySpec {
   text = text.replace(/\r\n?/g, "\n");
   blockSource = blockSource?.replace(/\r\n?/g, "\n");
@@ -36,11 +40,20 @@ export function parseQuery(path: string, text: string, folder: string, blockSour
   const code = blockSource ?? text.match(/```(?:qualitative-query|qq)\s*\n([\s\S]*?)```/i)?.[1] ?? "";
   const fields: Record<string, string | number | boolean | string[]> = { ...fm };
   const supported = new Set(["question", "criteria", "mode", "instructions", "true", "false", "limit", "threshold", "adjacent", "context", "contexts"]);
+  const scope = { folders: [] as string[], tags: [] as string[], periods: [] as string[] };
   const entries = code.split("\n").filter(line => line.trim()).map(line => ({ line, match: /^\s*([\w-]+):\s*(.*)$/.exec(line) }));
   const hasFields = entries.some(({ match }) => match && supported.has(match[1]));
+  const scoped = entries.filter(({ match }) => match && placeOf(match[1]));
+  // A block that has only these lines asks nothing. 0.6.0 takes such a line for a question to the whole vault.
+  if (!hasFields && scoped.length && scoped.length === entries.length) throw new Error(`This block says where to look, and not what to ask. Add a line “question: ” to it, beside “${scoped[0].line.trim()}”.`);
+  const stray = hasFields ? undefined : scoped[0]?.line.trim();
+  // Someone who writes the question in the properties expects these lines to work there. `tags` stands in most notes, for the note itself.
+  const asks = Boolean(fm.question) || path.startsWith(`${folder}/`), idle = asks && !scoped.length ? Object.keys(fm).filter(name => placeOf(name) && name.toLowerCase() !== "tags" && [fm[name]].flat().some(value => String(value ?? "").trim())) : [];
   if (hasFields) for (const { line, match } of entries) {
     if (!match) throw new Error(`Invalid query line: ${line}. Use field: value, or write the whole question without fields.`);
-    if (!supported.has(match[1])) throw new Error(`Unknown query field: ${match[1]}. Use question, context, limit, threshold, adjacent, mode, instructions, true, or false.`);
+    const place = placeOf(match[1]);
+    if (place) { scope[place].push(match[2].trim().replace(/^(["'])(.*)\1$/, "$2").trim()); continue; }
+    if (!supported.has(match[1])) throw new Error(`Unknown query field: ${match[1]}. Use question, folder, tag, period, context, limit, threshold, adjacent, mode, instructions, true, or false.`);
     fields[match[1]] = scalar(match[2]);
   }
   for (const name of ["question", "instructions", "true", "false"] as const) {
@@ -63,6 +76,7 @@ export function parseQuery(path: string, text: string, folder: string, blockSour
     limit: validatedNumber(fields.limit, "limit", 1, 100, true),
     threshold: validatedNumber(fields.threshold, "threshold", 0, 1),
     adjacent: validatedNumber(fields.adjacent, "adjacent", 0, 5, true) ?? 0,
+    ...(hasFields && scoped.length ? { scope } : {}), ...(stray ? { stray } : {}), ...(idle.length ? { aside: idle } : {}),
   };
 }
 

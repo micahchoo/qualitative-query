@@ -63,7 +63,7 @@ class Plugin extends Component {
 class MarkdownView {}
 const requests=[];
 let allowRequests=false;
-const obsidian={Modal:class{},Plugin,Component,MarkdownRenderChild,TFile,MarkdownView,PluginSettingTab:class{},Setting:class{},Notice:class{},normalizePath:p=>p.replace(/\\/g,'/'),setIcon(){},MarkdownRenderer:{render:async(app,text,el)=>{el.createDiv({text});}},requestUrl:async(options)=>{
+const obsidian={Modal:class{},Plugin,Component,MarkdownRenderChild,TFile,TFolder:class{},getAllTags:()=>[],MarkdownView,PluginSettingTab:class{},Setting:class{},Notice:class{},normalizePath:p=>p.replace(/\\/g,'/'),setIcon(){},MarkdownRenderer:{render:async(app,text,el)=>{el.createDiv({text});}},requestUrl:async(options)=>{
   assert.ok(allowRequests,'Unexpected network call without credentials');
   requests.push(options);
   const body=JSON.parse(options.body); const answers={};
@@ -104,6 +104,9 @@ vm.runInNewContext(fs.readFileSync(process.argv[2],'utf8'),{module:moduleObject,
   workerContext.onmessage({data:{id:3,type:'search',question:'resolving interpersonal conflict',limit:2}});
   assert.ok(responses.every(message=>!message.error),JSON.stringify(responses));
   assert.equal(responses.at(-1).result[0].id,'conflict');
+  workerContext.onmessage({data:{id:4,type:'update',rows:[{id:'A: b/One.md:1-2',text:'Mediation resolves disputes.'},{id:'A: b/Two.md:1-1',text:'Talking resolves a conflict.'}]}});
+  workerContext.onmessage({data:{id:5,type:'search',question:'resolving interpersonal conflict',limit:9,notes:['A: b/One.md']}});
+  assert.deepEqual(Array.from(responses.at(-1).result,hit=>hit.id),['A: b/One.md:1-2']);
   assert.match(el.textContent,/incompatible goals/);
   assert.match(el.textContent,/Local match/);
   allowRequests=true;

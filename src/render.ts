@@ -4,6 +4,7 @@ import { refKey, type MissingInclusion, type RemovedPassage, type Review } from 
 import type { Expansion, ShownPassage } from "./selection";
 import { MAX_CONTEXT_CHARS } from "./limits";
 import { passages, SendRequest, type Sending } from "./send-request";
+import { ScopeLine, type Place } from "./scope-line";
 import type { Block, Judgement, Offer, QueryResult, QuerySpec } from "./types";
 
 /** Only the fence language changes; authored source content remains intact. */
@@ -20,6 +21,8 @@ export interface PanelActions {
   check(offer: Offer, passages: number): boolean;
   /** End the check. What is on its way cannot be called back. */
   stop(): void;
+  /** Look in the whole vault, or only where the note says. Nothing is written. */
+  look(wide: boolean): void;
   /** Read again the notes that could not be read. */
   readAgain(): void;
   /** Mark the note of a passage, so that none of it goes to Jev from now on. */
@@ -44,6 +47,8 @@ export interface PanelContent {
   /** Notes that could not be read, so the answer does not cover them. */
   unreadable: readonly string[];
   sending: Sending;
+  /** Where the question looks. Absent when it says nothing about that. */
+  place?: Place;
   /** The passage just removed, and the one it stood behind, for a way back where the reader acted. */
   undo?: { passage: RemovedPassage; key: string; after?: string };
 }
@@ -96,6 +101,7 @@ export class ResultPanel extends Component {
   private ticking?: number;
   private readonly stopButton: HTMLElement;
   private readonly sendRequest: SendRequest;
+  private readonly scopeLine: ScopeLine;
   private readonly unreadableEl: HTMLElement;
   private readonly unreadableText: HTMLElement;
   private readonly liveEl: HTMLElement;
@@ -147,6 +153,7 @@ export class ResultPanel extends Component {
     this.unreadableEl = container.createDiv({ cls: "qq-unreadable" });
     this.unreadableText = this.unreadableEl.createSpan();
     this.button(this, this.unreadableEl, "read-again", "Read again", () => actions.readAgain());
+    this.scopeLine = new ScopeLine(container, (parent, action, text, press) => this.button(this, parent, action, text, press), wide => actions.look(wide));
     this.sendRequest = new SendRequest(this, container, (parent, action, text, press) => this.button(this, parent, action, text, press), (offer, passages) => actions.check(offer, passages));
     this.toolsEl = container.createDiv({ cls: "qq-bake-actions" });
     this.saveButton = this.button(this, this.toolsEl, "save", "Save passages", () => { if (this.saveButton.getAttribute("aria-disabled") !== "true") actions.save(); });
@@ -177,7 +184,7 @@ export class ResultPanel extends Component {
     // A held key repeats its click. That is one press, and on these controls it would take one passage after another, or send an offer that nobody read.
     this.registerDomEvent(container, "keydown", event => {
       const action = (event.target as HTMLElement).dataset?.qqAction;
-      if (event.repeat && action && ["send", "remove", "keep-private", "include", "undo", "put-back", "forget"].includes(action)) event.preventDefault();
+      if (event.repeat && action && ["send", "scope", "remove", "keep-private", "include", "undo", "put-back", "forget"].includes(action)) event.preventDefault();
     });
   }
 
@@ -187,14 +194,15 @@ export class ResultPanel extends Component {
   progress(text: string | null): void { this.doing = text; this.holding(undefined, () => this.drawProgress()); }
 
   /** A check started, went on or ended, while the passages on screen did not change. */
-  sending(sending: Sending): void {
+  sending(sending: Sending, place?: Place): void {
     if (!this.content || this.closed) return;
-    this.content = { ...this.content, sending };
+    this.content = { ...this.content, sending, place };
     this.holding(undefined, () => this.drawSending());
   }
 
   private drawSending(): void {
-    const { review: { result }, sending, settled } = this.content!;
+    const { review: { result }, sending, settled, place } = this.content!;
+    this.scopeLine.show(place, result.scope);
     this.sendRequest.show(settled ? result.offer : undefined, sending, result.stats, settled ? result.closed : undefined);
     this.drawProgress();
   }
@@ -426,9 +434,12 @@ export class ResultPanel extends Component {
     this.listEl.insertBefore(el, before ? before.el.nextSibling : this.listEl.firstChild);
   }
 
-  private drawNotices({ review, shown, settled, unreadable }: PanelContent): void {
-    const { result, missing, removed } = review, owner = this.notices = this.replace(this.notices);
+  private drawNotices({ spec, review, shown, settled, unreadable }: PanelContent): void {
+    const { result, missing, removed, outside } = review, owner = this.notices = this.replace(this.notices);
     this.noticesEl.empty();
+    if (spec.stray) this.noticesEl.createDiv({ cls: "qq-warning", text: `The line “${spec.stray}” is read as words of the question, so the whole vault is searched. To look only there, write “question: ” before the question.` });
+    if (spec.aside) this.noticesEl.createDiv({ cls: "qq-warning", text: `The properties of this note have ${spec.aside.map(name => `“${name}”`).join(", ")}. A question does not use them, so the whole vault is searched. To look only there, write such a line in the block of the question, with a line “question: ”.` });
+    if (outside) this.noticesEl.createDiv({ cls: "qq-status", text: `${passages(outside)} that you included ${outside === 1 ? "is" : "are"} outside these notes, so not shown and not saved. ${outside === 1 ? "It returns" : "They return"} when the question looks there.` });
     if (result.warning) this.noticesEl.createDiv({ cls: "qq-warning", text: result.warning });
     if (settled) for (const lost of missing) {
       const warning = this.noticesEl.createDiv({ cls: "qq-warning", text: unreadable.includes(lost.entry.path) ? `Manual inclusion not shown: ${lost.entry.path} could not be read. ` : `${lost.message} ` });

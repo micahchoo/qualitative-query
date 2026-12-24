@@ -17,8 +17,8 @@ function bounded(ranked: Candidate[], limit: number): RetrievalResult {
  * the engine's tests run on: retrieval is a required argument of the engine, so there is no
  * second implementation for a test to exercise instead of this one.
  */
-export async function keywordRetrieval(question: string, blocks: Block[], limit: number, signal?: AbortSignal): Promise<RetrievalResult> {
-  return bounded(await shortlistAsync(question, blocks, pool(limit), signal), limit);
+export async function keywordRetrieval(question: string, blocks: Block[], limit: number, signal?: AbortSignal, notes?: ReadonlySet<string>): Promise<RetrievalResult> {
+  return bounded(await shortlistAsync(question, blocks, pool(limit), signal, notes), limit);
 }
 type SemanticIndex = Pick<EmbeddingIndex, "search" | "dispose" | "status">;
 const FALLBACK = "Using keyword search. Restart local search in settings to retry. If the model is missing, select Download search model.";
@@ -33,15 +33,20 @@ export class LocalRetrieval {
   private corpus?: Block[];
   private cached = new Map<string, RetrievalResult>();
   private pending = new Map<string, SharedWork<RetrievalResult>>();
+  /** One set of notes is one object as long as it holds the same notes. See `Scopes.look`. */
+  private readonly sets = new WeakMap<ReadonlySet<string>, number>();
+  private serial = 0;
   constructor(private readonly createIndex: () => SemanticIndex, private readonly restoreAssets: () => Promise<void>) {}
 
   get status(): string { return this.semantic?.status ?? "About 31 MB from Hugging Face. Runs on your device."; }
 
-  search(question: string, blocks: Block[], limit: number, signal?: AbortSignal): Promise<RetrievalResult> {
+  /** With `notes`, the best of these notes: not those of them that are among the best of the vault. */
+  search(question: string, blocks: Block[], limit: number, signal?: AbortSignal, notes?: ReadonlySet<string>): Promise<RetrievalResult> {
     if (this.stopped) return Promise.reject(new Error("Local search is closed."));
     checkSignal(signal);
     if (this.corpus !== blocks) { this.corpus = blocks; this.cached.clear(); this.pending = new Map(); }
-    const key = JSON.stringify([question, limit]);
+    if (notes && !this.sets.has(notes)) this.sets.set(notes, ++this.serial);
+    const key = JSON.stringify([question, limit, notes && this.sets.get(notes)]);
     const cached = this.cached.get(key);
     if (cached) return Promise.resolve(cached);
     const pending = this.pending;
@@ -49,7 +54,7 @@ export class LocalRetrieval {
     let task = pending.get(key);
     if (!task) {
       task = new SharedWork(async sharedSignal => {
-        const result = await this.searchCurrent(question, blocks, limit, sharedSignal);
+        const result = await this.searchCurrent(question, blocks, limit, sharedSignal, notes);
         if (generation !== this.generation) throw cancelled();
         if (this.corpus === blocks && !sharedSignal.aborted) {
           this.cached.set(key, result);
@@ -63,12 +68,12 @@ export class LocalRetrieval {
     return task.join(signal);
   }
 
-  private async searchCurrent(question: string, blocks: Block[], limit: number, signal: AbortSignal): Promise<RetrievalResult> {
+  private async searchCurrent(question: string, blocks: Block[], limit: number, signal: AbortSignal, notes?: ReadonlySet<string>): Promise<RetrievalResult> {
     checkSignal(signal);
     const index = this.semantic ??= this.createIndex();
     const [keywords, hits] = await Promise.all([
-      shortlistAsync(question, blocks, pool(limit), signal),
-      index.search(question, blocks, pool(limit), signal).catch(() => { checkSignal(signal); return null; }),
+      shortlistAsync(question, blocks, pool(limit), signal, notes),
+      index.search(question, blocks, pool(limit), signal, notes).catch(() => { checkSignal(signal); return null; }),
     ]);
     checkSignal(signal);
     if (this.stopped) throw new Error("Local search is closed.");

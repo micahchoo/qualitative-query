@@ -49,7 +49,8 @@ export class EmbeddingIndex {
     } catch (error) { this.status = "Using keyword search. Restart local search to retry, or download the model if it is missing."; this.fail(error instanceof Error ? error : new Error(String(error))); throw error; }
   }
 
-  search(question: string, blocks: Block[], limit: number, signal?: AbortSignal): Promise<SemanticHit[]> {
+  /** `blocks` is the whole corpus also when only `notes` are searched: the index follows it, and all questions share that. */
+  search(question: string, blocks: Block[], limit: number, signal?: AbortSignal, notes?: ReadonlySet<string>): Promise<SemanticHit[]> {
     if (signal?.aborted) return Promise.reject(cancelled());
     return new Promise((resolve, reject) => {
       const abort = () => {
@@ -61,7 +62,7 @@ export class EmbeddingIndex {
       const job = {
         cancel: abort,
         run: async () => {
-          try { resolve(await this.searchCurrent(question, blocks, limit, signal)); }
+          try { resolve(await this.searchCurrent(question, blocks, limit, signal, notes)); }
           catch (error) { reject(asError(error)); }
           finally { signal?.removeEventListener("abort", abort); }
         },
@@ -80,7 +81,7 @@ export class EmbeddingIndex {
     void job.run().finally(() => { this.running = false; this.pump(); });
   }
 
-  private async searchCurrent(question: string, blocks: Block[], limit: number, signal?: AbortSignal): Promise<SemanticHit[]> {
+  private async searchCurrent(question: string, blocks: Block[], limit: number, signal?: AbortSignal, notes?: ReadonlySet<string>): Promise<SemanticHit[]> {
     checkSignal(signal);
     await this.load();
     checkSignal(signal);
@@ -118,7 +119,7 @@ export class EmbeddingIndex {
       this.snapshot = blocks;
     }
     checkSignal(signal);
-    const result = await this.call("search", { question, limit });
+    const result = await this.call("search", { question, limit, ...(notes ? { notes: [...notes] } : {}) });
     checkSignal(signal);
     if (!Array.isArray(result)) throw new Error("Invalid search results.");
     return (result as unknown[]).map(hit => {

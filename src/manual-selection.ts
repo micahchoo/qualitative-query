@@ -208,6 +208,8 @@ export interface RemovedPassage { refs: PassageRef[]; state: "active" | "dormant
 export interface Review {
   result: QueryResult;
   missing: MissingInclusion[];
+  /** Passages included by hand that are not where the question looks now. */
+  outside: number;
   removed: RemovedPassage[];
   /** Each passage's lasting name, by block ID. */
   refs: Map<string, PassageRef>;
@@ -242,10 +244,12 @@ export async function applyChoices(choices: Choices, result: QueryResult, blocks
   }
 
   const included = new Set<string>();
+  let outside = 0;
   for (const entry of choices.included) {
     const matches = (await inNote(entry.path)).filter(value => value.hash === entry.fingerprint);
     if (matches.length !== 1) { missing.push({ entry, message: `Manual inclusion unavailable: ${entry.path}. Its passage changed, disappeared, or has duplicate matches.` }); continue; }
     const block = matches[0].block;
+    if (result.scope && !result.scope.notes.has(block.path)) { outside++; continue; }
     included.add(block.id);
     const existing = judgements.findIndex(value => value.candidate.id === block.id);
     const match: Judgement | undefined = judgements[existing] ?? [...result.belowThreshold ?? [], ...result.beyondLimit ?? []].find(value => value.candidate.id === block.id), { score, contribution, scores } = match ?? entry;
@@ -300,7 +304,7 @@ export async function applyChoices(choices: Choices, result: QueryResult, blocks
       belowThreshold: result.belowThreshold?.filter(value => !included.has(value.candidate.id)),
       status: judgements.length && result.status === "empty" ? "ready" : result.status,
     },
-    missing, removed, refs, ordered: choices.order.length > 0, order: renamed.size ? choices.order.map(ref => { const block = renamed.get(ref); return block ? { ...newNames.get(block.id)!, ...(ref.under ? { under: true } : {}) } : ref; }) : undefined,
+    missing, outside, removed, refs, ordered: choices.order.length > 0, order: renamed.size ? choices.order.map(ref => { const block = renamed.get(ref); return block ? { ...newNames.get(block.id)!, ...(ref.under ? { under: true } : {}) } : ref; }) : undefined,
     superseded: [...renamed.keys(), ...unfound.map(({ ref }) => ref)].filter(ref => !unreadable.includes(ref.path)),
   };
 }

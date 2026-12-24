@@ -58,6 +58,19 @@ Nothing else sends text: not opening a question, not an edit, not a restart. New
 
 While Jev is checking, **Stop** ends the check. Requests already on their way to Jev, 6 at most, cannot be called back.
 
+## Ask within a folder, a tag or a period
+
+Add one or more of these lines to the block of a question, or use the same fields in the dialog:
+
+```text
+folder: Projects/Harbour
+tag: #budget
+period: 2025-03 to 2025-05
+```
+
+The question says how many notes and passages remain, and offers only these to Jev. **Search the whole vault** widens it with one press, and changes nothing in your note.
+A period uses a date in the properties or in the name of a note, never the time of the file. A property `date` decides, also when it cannot be read. The question lists the notes without a date, and those whose date it cannot read. See [the guide](docs/guide.md#ask-within-a-folder-a-tag-or-a-period).
+
 ## Keep a note private
 
 Write `#private` in a note, and that note never goes to Jev. Local search still finds it, marked **Private · local match**.
@@ -90,7 +103,7 @@ The score is a selection aid, not proof of relevance. Read the passages before y
 | Passages per request | How many passages travel to Jev together. Default: 10. Set 1 to check each on its own. |
 | Passages to show | Maximum results. The question builder uses six. |
 | Minimum Jev score | Cutoff for matching passages. The question builder uses 0.5. |
-| Skip folders | Comma-separated folders to leave out of retrieval. To keep a note from Jev and still find it, use `#private`. |
+| Skip folders | Comma-separated folders to leave out of retrieval, for every question. To keep a note from Jev and still find it, use `#private`. |
 
 Saved questions, saved selections, and the vault configuration folder are excluded automatically.
 

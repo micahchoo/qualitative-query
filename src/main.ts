@@ -6,7 +6,8 @@ import { QueryBuilder } from "./builder";
 import { BAKED_FOLDER } from "./bake";
 import { NoteTexts } from "./note-texts";
 import { PrivateNotes } from "./private-notes";
-import { MarkdownView, Notice, Plugin, TFile, type MarkdownPostProcessorContext, type TAbstractFile } from "obsidian";
+import { sameQuestion, Scopes } from "./scope";
+import { MarkdownView, Notice, Plugin, TFile, TFolder, type MarkdownPostProcessorContext, type TAbstractFile } from "obsidian";
 import { EmbeddingIndex } from "./embeddings";
 import { downloadEmbeddings } from "./embedding-assets";
 import { LocalRetrieval } from "./retrieval";
@@ -28,21 +29,24 @@ export default class QualitativeQueryPlugin extends Plugin {
   client: JevClient | null = null;
   readonly texts = new NoteTexts(this.app);
   readonly privacy = new PrivateNotes(this.app, this.texts);
+  readonly scopes = new Scopes(this.app, path => this.index.excludes(path));
   readonly checks = new Checks({
     closed: offer => this.privacy.offer(offer, [...this.views].filter(view => view.question === offer.question).map(view => view.path)),
     kept: ({ path, text }, texts) => this.privacy.passage(path, text, texts),
     asked: () => Promise.all([...this.views].map(view => view.asked())),
+    inScope: ({ scope }, path, texts) => !scope || this.scopes.holds(scope, path, texts),
     context: paths => contextNow(this.app, paths, this.texts),
     note: async path => {
       const file = this.index.excludes(path) ? null : this.app.vault.getAbstractFileByPath(path);
       return file instanceof TFile ? this.texts.read(file, true) : undefined;
     },
     save: async (key, score) => { await this.scoreCache?.set(key, score); },
-  }, question => { for (const view of this.views) if (view.question === question) view.checkChanged(); });
+  }, question => { for (const view of this.views) if (view.question && sameQuestion(view.question, question)) view.checkChanged(); });
   stopped = false;
   readonly views = new Set<QueryView>();
   readonly autoViews = new Map<string, QueryView>();
   private refreshTimer?: number;
+  private scopeTimer?: number;
   private fileTimers = new Map<string, number>();
   /** Settings are read and written one change at a time. */
   private settingsTurn: Promise<void> = Promise.resolve();
@@ -59,8 +63,8 @@ export default class QualitativeQueryPlugin extends Plugin {
       read: name => this.app.vault.adapter.readBinary(`${this.pluginDirectory()}/embeddings/${name}`),
       readWorker: async () => EMBEDDING_WORKER_SOURCE,
     }), () => downloadEmbeddings(this.app.vault.adapter, this.pluginDirectory()));
-    this.addCommand({ id: "build-query", name: "Ask your vault", callback: () => new QueryBuilder(this.app, this.settings.queryFolder).open() });
-    this.addRibbonIcon("search", "Ask your vault", () => new QueryBuilder(this.app, this.settings.queryFolder).open());
+    this.addCommand({ id: "build-query", name: "Ask your vault", callback: () => this.askVault() });
+    this.addRibbonIcon("search", "Ask your vault", () => this.askVault());
     const directory = this.pluginDirectory();
     const cachePath = `${directory}/scores-v1.json`;
     const adapter = this.app.vault.adapter;
@@ -110,6 +114,8 @@ export default class QualitativeQueryPlugin extends Plugin {
     this.addCommand({ id: "refresh-queries", name: "Refresh open questions", callback: () => this.scheduleQueries() });
   }
 
+  private askVault(): void { new QueryBuilder(this.app, this.settings.queryFolder, this.scopes).open(); }
+
   /** Test builds of 0.5.0 stored what each question could send. Nothing reads that now, and nothing may. No published version made it. */
   private async forgetPermissions(identity: string): Promise<void> {
     const { adapter } = this.app.vault, path = `${this.pluginDirectory()}/send-limits-id.json`, ids: unknown[] = [identity];
@@ -129,17 +135,17 @@ export default class QualitativeQueryPlugin extends Plugin {
     this.registerEvent(this.app.workspace.on("editor-change", (editor, { file }) => { if (file) this.texts.typed(file.path, editor.getValue()); this.checks.revision++; }));
     this.texts.takeOpen();
     // Obsidian reads a note some time after it is written, and what it reads is a second witness of the mark.
-    this.registerEvent(this.app.metadataCache.on("changed", file => { if (this.privacy.reread(file.path)) { this.invalidateViews(); this.scheduleQueries(); } }));
+    this.registerEvent(this.app.metadataCache.on("changed", file => { if (this.privacy.reread(file.path)) { this.invalidateViews(); this.scheduleQueries(); } else if (this.scopes.reread(file)) this.scopeChanged(); }));
     this.registerEvent(this.app.vault.on("delete", file => {
       this.invalidateViews();
       this.index.remove(file.path);
-      if (!(file instanceof TFile)) void this.scan();
-      else this.scheduleQueries();
+      this.scheduleQueries();
     }));
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
       window.clearTimeout(this.fileTimers.get(oldPath));
       this.fileTimers.delete(oldPath);
       this.index.remove(oldPath, file.path);
+      if (file instanceof TFolder) this.scopes.renamed(oldPath, file.path);
       if (file instanceof TFile && file.extension !== "md") { this.invalidateViews(); this.scheduleQueries(); }
       else this.scheduleIndex(file);
     }));
@@ -236,7 +242,7 @@ export default class QualitativeQueryPlugin extends Plugin {
     this.invalidateViews();
     this.client = apiKey.trim() ? new JevClient(apiKey, model, passagesPerRequest) : null;
     this.checks.use(this.client);
-    this.engine = new QueryEngine(this.client, () => this.searchableBlocks(), (question, blocks, limit, signal) => this.retrieval.search(question, blocks, limit, signal), path => readContextBlocks(this.app, path), scoreNamespace(model, this.client?.batchSize), this.scoreCache, this.checks, this.privacy);
+    this.engine = new QueryEngine(this.client, () => this.searchableBlocks(), (question, blocks, limit, signal, notes) => this.retrieval.search(question, blocks, limit, signal, notes), path => readContextBlocks(this.app, path), scoreNamespace(model, this.client?.batchSize), this.scoreCache, this.checks, this.privacy, this.scopes);
     this.scheduleQueries();
   }
 
@@ -316,8 +322,8 @@ export default class QualitativeQueryPlugin extends Plugin {
     if (this.stopped) return;
     if (file instanceof TFile && file.extension !== "md") return;
     this.invalidateViews();
-    if (!(file instanceof TFile)) { void this.scan(); return; }
-    if (file.extension !== "md") { this.scheduleQueries(); return; }
+    // Each note in a folder has an event of its own. To read the whole vault again would hold the old folder on the screen for seconds.
+    if (!(file instanceof TFile)) { this.scheduleQueries(); return; }
     const path = file.path;
     window.clearTimeout(this.fileTimers.get(path));
     const timer = window.setTimeout(() => {
@@ -325,6 +331,12 @@ export default class QualitativeQueryPlugin extends Plugin {
       void this.index.indexFile(file).finally(() => this.scheduleQueries());
     }, 250);
     this.fileTimers.set(path, timer);
+  }
+
+  /** A tag or a date moved a note in or out of a question. Obsidian can read thousands of notes in a row, so this does not start again with each. */
+  private scopeChanged(): void {
+    this.checks.revision++;
+    this.scopeTimer ??= window.setTimeout(() => { this.scopeTimer = undefined; this.scheduleQueries(); }, 700);
   }
 
   private scheduleQueries(): void {
@@ -338,7 +350,7 @@ export default class QualitativeQueryPlugin extends Plugin {
 
   onunload(): void {
     this.stopped = true;
-    window.clearTimeout(this.refreshTimer);
+    window.clearTimeout(this.refreshTimer); window.clearTimeout(this.scopeTimer);
     for (const timer of this.fileTimers.values()) window.clearTimeout(timer);
     this.fileTimers.clear(); this.choiceWrites.clear();
     this.checks.use(null);

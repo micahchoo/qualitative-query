@@ -21,7 +21,7 @@ declare const require: (name:string)=>any;
   const result:QueryResult=await plugin.engine.run({...spec,limit:1000},plugin.settings.candidateLimit,1000,0,undefined,undefined,file.path);
   // probe-batching sends a capture to Jev, so nothing private may be in it.
   if(result.closed)throw Error(`Jev cannot check this question, because ${result.closed.why}. No capture was made.`);
-  const open=candidates.filter((candidate:any)=>!result.keeps?.(candidate));
+  const open=candidates.filter((candidate:any)=>!result.keeps?.(candidate)&&(!result.scope||result.scope.notes.has(candidate.path)));
   result.judgements=result.judgements.filter(judgement=>!judgement.kept);
   if(result.offer)throw Error(`Open the question and press Check for all ${result.offer.passages.length} passages that are left; a capture needs every score.`);
   if(result.selection!=='jev')throw Error('Jev scoring did not complete; no successful capture recorded.');

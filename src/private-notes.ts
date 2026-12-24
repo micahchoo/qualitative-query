@@ -46,7 +46,7 @@ function privateFolder(path: string): string | undefined {
  * The properties end where Obsidian ends them, or later: at a line of three dashes with no space before it. An
  * indented one belongs to a value. Three dots end nothing.
  */
-const CLOSED = /^\uFEFF?---[ \t]*(?:\r\n?|\n)(?:[^\r\n]*(?:\r\n?|\n))*?---[ \t]*(?:\r\n?|\n|$)/;
+export const CLOSED = /^\uFEFF?---[ \t]*(?:\r\n?|\n)(?:[^\r\n]*(?:\r\n?|\n))*?---[ \t]*(?:\r\n?|\n|$)/;
 
 interface Properties { /** All that can hold the mark, with its escapes read. */ rest: string; /** A property says that the note is not private. */ no: boolean; /** The property is there without a value. */ empty: boolean }
 /** Without a closing line, or with a merge that was not finished, every line could be a property. */

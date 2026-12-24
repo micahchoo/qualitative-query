@@ -1,4 +1,5 @@
 import type { Block } from "./types";
+import { blockId } from "./block-id";
 
 const atxHeadingPattern = /^( {0,3})(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/;
 const setextHeadingPattern = /^ {0,3}(=+|-+)[ \t]*$/;
@@ -147,7 +148,7 @@ export function parseMarkdown(path: string, source: string): Block[] {
   const add = (start: number, end: number, kind: Block["kind"], text = lines.slice(start, end + 1).join("\n"), parentId?: string): Block | undefined => {
     if (start > end || !text.trim()) return undefined;
     const block: Block = {
-      id: `${path}:${start + 1}-${end + 1}`,
+      id: blockId(path, start + 1, end + 1),
       path,
       lineStart: start + 1,
       lineEnd: end + 1,

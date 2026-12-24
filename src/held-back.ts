@@ -9,7 +9,7 @@ import { withoutBlockIds } from "./markdown";
 
 /** So many words in a row that also stand in a private note are its text. Fewer are too common to mean anything. */
 const RUN = 8;
-/** A line that stands in so many notes that are not private is from a template, or a saying. It gives nothing away. */
+/** A line, or a whole block of lines, that stands in so many notes that are not private is from a template, or a saying. It gives nothing away. */
 const COMMON = 5;
 /** A sync can take a note away and bring it back, or move it in two steps. For so long its words stay known. */
 const GAP_MS = 10_000;
@@ -17,11 +17,11 @@ const GAP_MS = 10_000;
 /** Texts whose runs are kept: enough for three full questions. */
 const EXTRACTED = 3_000;
 
-interface Known { /** Of a private note. */ runs?: Set<number>; /** The long lines of a note that is not private. */ lines?: Set<number>; goneAt?: number }
+interface Known { /** Of a private note. */ runs?: Set<number>; /** The long lines of a note that is not private, and its blocks of several lines. */ lines?: Set<number>; goneAt?: number }
 
 export class HeldBack {
   private readonly notes = new Map<string, Known>();
-  /** How many private notes hold each run of words, and how many other notes hold each long line. */
+  /** How many private notes hold each run of words, and how many other notes hold each long line or block. */
   private readonly runs = new Map<number, number>();
   private readonly lines = new Map<number, number>();
   /** Names of private notes that were deleted or renamed. A link with the old name still tells it. Known while Obsidian runs. */
@@ -36,7 +36,7 @@ export class HeldBack {
 
   take(path: string, texts: string[], isPrivate: boolean): void {
     this.forget(path);
-    const known: Known = isPrivate ? { runs: new Set(texts.flatMap(text => [...pieces(text)].flatMap(runsOf))) } : { lines: new Set(texts.flatMap(longLines)) };
+    const known: Known = isPrivate ? { runs: new Set(texts.flatMap(text => [...pieces(text)].flatMap(runsOf))) } : { lines: new Set(texts.flatMap(text => [...longLines(text), ...[...pieces(text)].flatMap(blockOf)])) };
     this.notes.set(path, known);
     count(this.runs, known.runs, 1); count(this.lines, known.lines, 1);
   }
@@ -68,9 +68,10 @@ export class HeldBack {
     for (const link of this.linksToPrivate(from)) if (text.includes(link)) return `links to a private note: ${link}`;
     if (!this.runs.size) return undefined;
     if (!this.runsIn(text).some(run => this.runs.has(run))) return undefined;
-    // Now without the common lines. A blank line keeps the words beside one apart.
-    const lines = withTitles(text).split("\n").map(line => longLines(line).some(key => (this.lines.get(key) ?? 0) >= COMMON) ? "" : line);
-    for (const piece of pieces(lines.join("\n"))) for (const run of runsOf(piece)) if (this.runs.has(run)) return `repeats words of ${[...this.notes].find(([, known]) => known.runs?.has(run))?.[0] ?? "a private note"}, which is private`;
+    // Now without what is common. A blank line keeps the words beside a common one apart.
+    const common = (key: number) => (this.lines.get(key) ?? 0) >= COMMON;
+    const left = [...pieces(withTitles(text))].filter(piece => !blockOf(piece).some(common)).flatMap(piece => piece.split("\n").map(line => longLines(line).some(common) ? "" : line).join("\n").split(/\n{2,}/));
+    for (const piece of left) for (const run of runsOf(piece)) if (this.runs.has(run)) return `repeats words of ${[...this.notes].find(([, known]) => known.runs?.has(run))?.[0] ?? "a private note"}, which is private`;
     return undefined;
   }
   /** A question asks this of the same thousand passages each time it is drawn. What a text holds does not change; what is private does. */
@@ -139,6 +140,12 @@ function* pieces(text: string): Generator<string> {
     if (heading) { yield piece.join("\n"); piece = []; }
   }
   if (piece.length) yield piece.join("\n");
+}
+
+/** A piece of several lines that is long enough to hold a run, as a number: an empty form, or the block of a plugin. Its lines can all be too short to count by themselves. */
+function blockOf(piece: string): number[] {
+  const block = piece.trim();
+  return block.includes("\n") && (block.match(/\s+/g)?.length ?? 0) >= RUN - 1 ? [numberOf([block.toLowerCase()], 0, 1)] : [];
 }
 
 /** The words as a person reads them, without addresses, marks and HTML. */

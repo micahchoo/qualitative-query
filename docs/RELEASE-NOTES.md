@@ -1,3 +1,32 @@
+# 0.7.0
+
+**Ask within a folder, a tag or a period.** Write where to look in the block of the question:
+
+```text
+question: How did we decide to spend money?
+folder: Projects/Harbour
+tag: #budget
+period: 2025-03 to 2025-05
+```
+
+- The question then finds the best passages of these notes, and offers only these to Jev. Before you send anything, it says how many notes and passages remain. The dialog **Ask your vault** has the same three fields.
+- **Search the whole vault** widens the question with one press, and another press narrows it again. This changes nothing in your note, and sends nothing.
+- Scores, removed passages and your order belong to the question, not to the place where it looks. Jev does not read a passage again because you changed the place. In the whole vault, a passage that Jev judged is shown only if it is among the best local matches there.
+- `folder` includes the folders in it, and `tag` includes nested tags. To allow two folders, write two lines. A note must fit each kind of line.
+- The date of a note comes from its property `date`, else from its name, such as `2025-03-14`, else from a property `created`. A `date` that you wrote decides. If the plugin cannot read it, such as `03/04/2025`, which can be 3 April or 4 March, the note fits no period. The question says which date it used, and lists the notes without a date and those whose date it cannot read. It never uses the time of the file, because a sync or a copy changes it.
+- If a folder is not there, a line is empty or a period cannot be read, the question says so and does not search the whole vault instead. If you rename a folder, change its name in the question too. Until Obsidian closes or the plugin starts again, the question tells you the new name.
+- The names of the folder, tag and period do not go to Jev. If a note leaves the folder during a check, or its tag or date changes, its passages that are still here are not sent.
+- A saved selection says where the question looked.
+- Write these lines in the block. A property `folder`, `tag` or `period` of the question note does nothing, and the question warns you.
+
+**Version 0.6.0 and older do not know these lines.** They show “Unknown query field”, and search and send nothing for that question. But if the block has no line `question:`, they take `folder: …` as words of the question, and search the whole vault. Nothing is sent without a press. Version 0.7.0 warns you about such a block. Update each device.
+
+Fewer passages are held back without need. A block of short lines that stands word for word in five or more notes that are not private, such as an empty form or a block of the Tasks plugin, now counts as a template, as a long line did before. The price: if you copied such a block from a private note into five other notes, it can go to Jev from them.
+
+After you rename, move or delete a folder, open questions change in about a second. Before, the plugin read the whole vault again first, which took 12 seconds with 3,000 notes.
+
+Saved questions, choices, and scores from version 0.6.0 still load. Touch is tested in phone emulation, not on a phone.
+
 # 0.6.0
 
 **A note that you mark as private never goes to Jev.** Local search still finds it.
