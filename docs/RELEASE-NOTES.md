@@ -1,3 +1,11 @@
+# 0.7.1
+
+**Fixed: Keep note private could damage a note that you typed in at the same moment.** This was in versions 0.6.0 to 0.7.0. It needed one note open in two panes, with letters just typed in one of them that were not saved yet.
+
+- Some of those letters could then stand in the note twice. In a note with Windows line ends, the properties could break, or the private mark could be missing.
+- Now both panes first get to the same words. Then the mark goes in, and both are saved together. In 40 test runs in two panes no letter stood twice; before, it was 24 of 40.
+- If you used **Keep note private** while a note was open in two panes, look once if the note has its private mark and if its last words are right.
+
 # 0.7.0
 
 **Ask within a folder, a tag or a period.** Write where to look in the block of the question:

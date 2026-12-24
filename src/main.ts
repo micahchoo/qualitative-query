@@ -5,9 +5,10 @@ declare const EMBEDDING_WORKER_SOURCE: string;
 import { QueryBuilder } from "./builder";
 import { BAKED_FOLDER } from "./bake";
 import { NoteTexts } from "./note-texts";
+import { insertInNote } from "./open-note";
 import { PrivateNotes } from "./private-notes";
 import { sameQuestion, Scopes } from "./scope";
-import { MarkdownView, Notice, Plugin, TFile, TFolder, type MarkdownPostProcessorContext, type TAbstractFile } from "obsidian";
+import { Notice, Plugin, TFile, TFolder, type MarkdownPostProcessorContext, type TAbstractFile } from "obsidian";
 import { EmbeddingIndex } from "./embeddings";
 import { downloadEmbeddings } from "./embedding-assets";
 import { LocalRetrieval } from "./retrieval";
@@ -160,23 +161,12 @@ export default class QualitativeQueryPlugin extends Plugin {
     this.invalidateViews(); this.scheduleQueries();
   }
 
-  /** An open editor saves its own text over what was written beside it, so there the mark is typed. */
-  private async writeMark(file: TFile, update: (text: string) => string): Promise<void> {
-    const open = this.app.workspace.getLeavesOfType("markdown").flatMap(({ view }) => view instanceof MarkdownView && view.file === file ? [view] : []), typing = open.find(view => view.getMode() === "source");
-    if (!typing) { for (const view of open) await view.save(); await this.app.vault.process(file, update); return; }
-    const { editor } = typing, before = editor.getValue(), after = update(before);
-    let at = 0;
-    while (at < before.length && before[at] === after[at]) at++;
-    if (after !== before) editor.replaceRange(after.slice(at, at + after.length - before.length), editor.offsetToPos(at));
-    await typing.save();
-  }
-
   /** The mark goes in the note itself, so it syncs, shows, and can be deleted like any other word. */
   async keepPrivate(path: string): Promise<string> {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return `${path} is not there now. Nothing was marked.`;
     try {
-      const marked = this.privacy.mark(file, update => this.writeMark(file, update));
+      const marked = this.privacy.mark(file, update => insertInNote(this.app, file, update));
       this.checks.revision++;
       return `${path} is private now: ${await marked}. The note does not go to Jev from now on. To undo this, delete that word.`;
     } catch (error) { return `Could not mark ${path}, so it is not private. ${error instanceof Error ? error.message : String(error)}`; }
