@@ -59,7 +59,7 @@ class Plugin extends Component {
   registerInterval(id){this.register(()=>clearInterval(id));}
   addSettingTab(){}
   addCommand(){}
-  addRibbonIcon(){}
+  addRibbonIcon(){return {addEventListener(){},removeEventListener(){}}}
 }
 class MarkdownView {}
 const requests=[];

@@ -6,6 +6,7 @@ import { QueryBuilder } from "./builder";
 import { BAKED_FOLDER } from "./bake";
 import { Fingerprints } from "./fingerprints";
 import { NoteTexts } from "./note-texts";
+import { onePress } from "./one-press";
 import { insertInNote } from "./open-note";
 import { PrivateNotes } from "./private-notes";
 import { sameQuestion, Scopes } from "./scope";
@@ -72,7 +73,7 @@ export default class QualitativeQueryPlugin extends Plugin {
       readWorker: async () => EMBEDDING_WORKER_SOURCE,
     }), () => downloadEmbeddings(this.app.vault.adapter, this.pluginDirectory()));
     this.addCommand({ id: "build-query", name: "Ask your vault", callback: () => this.askVault() });
-    this.addRibbonIcon("search", "Ask your vault", () => this.askVault());
+    this.register(onePress(this.addRibbonIcon("search", "Ask your vault", () => this.askVault())));
     const directory = this.pluginDirectory();
     const cachePath = `${directory}/scores-v1.json`;
     const adapter = this.app.vault.adapter;

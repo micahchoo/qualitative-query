@@ -1,3 +1,22 @@
+# 0.8.1
+
+**Fixed: a double-click on Remove could take away two passages.** You saw one passage go, and the next one went with it. The line **Removed: …** named only the second one. This was in version 0.8.0 and in earlier versions.
+
+- No words of your notes were lost. But the question did not show the second passage, and **Save passages** left it out.
+- Look once at the list **Removed**, below the passages, in questions where you removed some. **Put back** returns a passage to its place.
+
+**Fixed: a held Enter could write in a note.** If a question was open in an editor, and you held Enter on the name of a note or on a link, that note opened and got empty lines.
+
+Now each button, link and fold of the plugin acts once:
+
+- A double-click is one click. Two slow clicks are still two.
+- A key that you hold is one press. In the note or the dialog that it opens, it writes nothing until you release it.
+- Just after the list moves, a click on a control that moved does nothing for a moment. Before, it could act on another passage.
+- An arrow moves a passage one place for a double-click or a held key. Quick clicks move it at most two places in a second.
+- A double-click on **Ask your vault** in the ribbon opens the dialog. Before, the second click closed it.
+
+What the plugin sends and what it stores are the same as in 0.8.0. Touch is not tested on a phone.
+
 # 0.8.0
 
 **See what is new since you read the answer.** Press **Mark as read** above the passages. When you open the question again, after a day or after months, it says what came, changed or went since then.

@@ -1,6 +1,7 @@
-import { Notice, PluginSettingTab, Setting, type App, type SettingDefinitionItem, type SettingDefinitionRender } from "obsidian";
+import { Notice, PluginSettingTab, Setting, type App, type ButtonComponent, type SettingDefinitionItem, type SettingDefinitionRender } from "obsidian";
 import { MAX_CANDIDATES } from "./limits";
 import type QualitativeQueryPlugin from "./main";
+import { onePress } from "./one-press";
 
 export interface Settings { apiKey: string; model: string; queryFolder: string; candidateLimit: number; passagesPerRequest: number; resultLimit: number; threshold: number; excludedFolders: string; }
 export const MAX_PASSAGES_PER_REQUEST = 50;
@@ -19,6 +20,9 @@ export function normalizeSettings(value: unknown): Settings {
   }
   return result;
 }
+
+/** The listeners go with the button. */
+const once = (button: ButtonComponent): ButtonComponent => { onePress(button.buttonEl); return button; };
 
 export class SettingsTab extends PluginSettingTab {
   /** Fields with typing in them that is not finished, and what to do with it then. */
@@ -48,8 +52,8 @@ export class SettingsTab extends PluginSettingTab {
     return [
       { name: "Jev API key", desc: "Jev selects passages that answer your question. Sends your question, shortlisted passages, and chosen context notes to TypeSafe. API charges may apply. Each question first shows what it would send. Nothing is sent until you press Check. A note with #private in it is never sent. Without a key, search stays local. The key uses Obsidian secret storage.", render: setting => { this.field(setting, this.plugin.settings.apiKey, value => ({ apiKey: value.trim() }), true); } },
       { name: "Jev model", desc: "Model used to score passages. Keep the default unless TypeSafe recommends another.", render: setting => { this.field(setting, this.plugin.settings.model, value => ({ model: /^jev-[a-zA-Z0-9.-]+$/.test(value.trim()) ? value.trim() : DEFAULT_SETTINGS.model })); } },
-      { name: "Search by meaning", desc: "Optional local model finds related wording alongside keyword matches. " + this.plugin.embeddingStatus(), render: setting => { setting.addButton(button => button.setButtonText("Download search model").onClick(async () => { button.setDisabled(true); try { await this.plugin.restoreEmbeddings(); new Notice("Search model downloaded. Open a question to use it."); } catch (error) { new Notice(error instanceof Error ? error.message : String(error)); } finally { button.setDisabled(false); this.renderSettings(); } })); } },
-      { name: "Restart local search", desc: "Reloads the downloaded model after a search failure. Does not download files.", render: setting => { setting.addButton(button => button.setButtonText("Restart local search").onClick(() => { this.plugin.restartLocalSearch(); this.renderSettings(); })); } },
+      { name: "Search by meaning", desc: "Optional local model finds related wording alongside keyword matches. " + this.plugin.embeddingStatus(), render: setting => { setting.addButton(button => once(button).setButtonText("Download search model").onClick(async () => { button.setDisabled(true); try { await this.plugin.restoreEmbeddings(); new Notice("Search model downloaded. Open a question to use it."); } catch (error) { new Notice(error instanceof Error ? error.message : String(error)); } finally { button.setDisabled(false); this.renderSettings(); } })); } },
+      { name: "Restart local search", desc: "Reloads the downloaded model after a search failure. Does not download files.", render: setting => { setting.addButton(button => once(button).setButtonText("Restart local search").onClick(() => { this.plugin.restartLocalSearch(); this.renderSettings(); })); } },
       { name: "Questions folder", desc: "Where saved questions live. Local matches update when you open them or edit source notes.", render: setting => { this.field(setting, this.plugin.settings.queryFolder, value => ({ queryFolder: value.trim() || DEFAULT_SETTINGS.queryFolder })); } },
       { name: "Passages to check", desc: "Maximum passages shortlisted for each question, up to 1,000. Jev checks as many of these as you choose at each question. More passages take longer and can cost more.", render: setting => { this.field(setting, String(this.plugin.settings.candidateLimit), value => { const parsed = Number(value); return { candidateLimit: Math.min(MAX_CANDIDATES, Math.max(1, Number.isFinite(parsed) ? Math.floor(parsed) : DEFAULT_SETTINGS.candidateLimit)) }; }); } },
       { name: "Passages per request", desc: `How many passages travel to Jev in one request, up to ${MAX_PASSAGES_PER_REQUEST}. Fewer requests finish a question sooner and re-send the question and context notes fewer times. Set 1 to check every passage on its own.`, render: setting => { this.field(setting, String(this.plugin.settings.passagesPerRequest), value => { const parsed = Number(value); return { passagesPerRequest: Math.min(MAX_PASSAGES_PER_REQUEST, Math.max(1, Number.isFinite(parsed) ? Math.floor(parsed) : DEFAULT_SETTINGS.passagesPerRequest)) }; }); } },
@@ -59,7 +63,7 @@ export class SettingsTab extends PluginSettingTab {
         const size = setting.descEl?.createDiv();
         const count = () => { void this.plugin.marks.size().then(({ questions, bytes }) => size?.setText(questions ? `Now: ${questions.toLocaleString()} question${questions === 1 ? "" : "s"}, ${Math.ceil(bytes / 1000).toLocaleString()} KB.` : "Now: none."), () => size?.setText("The storage of this device cannot be read now.")); };
         count();
-        setting.addButton(button => button.setButtonText("Forget all").onClick(async () => { button.setDisabled(true); try { await this.plugin.forgetMarks(); } catch (error) { new Notice(`Nothing was forgotten. ${error instanceof Error ? error.message : String(error)}`); } finally { button.setDisabled(false); count(); } }));
+        setting.addButton(button => once(button).setButtonText("Forget all").onClick(async () => { button.setDisabled(true); try { await this.plugin.forgetMarks(); } catch (error) { new Notice(`Nothing was forgotten. ${error instanceof Error ? error.message : String(error)}`); } finally { button.setDisabled(false); count(); } }));
       } },
       { name: "Skip folders", desc: "Folder paths separated by commas. Questions, saved selections, and the vault settings folder are always skipped. To look in one folder for one question, write folder: and its name in the block of that question. To keep a note from Jev and still find it here, write #private in it instead.", render: setting => { this.field(setting, this.plugin.settings.excludedFolders, value => ({ excludedFolders: value })); } },
     ];

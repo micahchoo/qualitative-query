@@ -1,6 +1,6 @@
 {
   "name": "qualitative-query",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "private": true,
   "description": "Ask your vault a question. Connect the passages that answer it.",
   "scripts": {

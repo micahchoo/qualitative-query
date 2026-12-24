@@ -1,6 +1,6 @@
 export async function requestUrl(): Promise<never> { throw new Error("requestUrl is unavailable in unit tests"); }
 export function parseYaml(value: string): Record<string, unknown> { return Object.fromEntries(value.split("\n").flatMap((line) => { const match = line.match(/^([\w-]+):\s*(.*)$/); return match ? [[match[1], match[2]]] : []; })); }
-export class Modal {}
+export class Modal { containerEl = document.createElement("div"); contentEl = this.containerEl.appendChild(document.createElement("div")); constructor(public app?: unknown) {} close(): void {} }
 export class MarkdownView {}
 export class Notice { static shown: string[] = []; constructor(text: string) { Notice.shown.push(text); } }
 /** Text fields and buttons, as real elements, so a test can type in them. */
@@ -9,7 +9,16 @@ export class Setting {
   constructor(parent: HTMLElement) { this.el = parent.appendChild(parent.ownerDocument.createElement("div")); this.el.className = "setting-item"; }
   setName(name: string): this { this.el.dataset.name = name; return this; }
   setDesc(): this { return this; }
-  addButton(): this { return this; }
+  addButton(use: (button: unknown) => void): this {
+    const buttonEl = this.el.appendChild(this.el.ownerDocument.createElement("button"));
+    const button = { buttonEl, setButtonText: (text: string) => { buttonEl.textContent = text; return button; }, setCta: () => button, setDisabled: () => button, onClick: (then: () => unknown) => { buttonEl.addEventListener("click", () => { void then(); }); return button; } };
+    use(button); return this;
+  }
+  addTextArea(use: (text: unknown) => void): this {
+    const inputEl = this.el.appendChild(this.el.ownerDocument.createElement("textarea")), text = { inputEl, setPlaceholder: () => text, onChange: () => text };
+    use(text); return this;
+  }
+  addDropdown(use: (dropdown: unknown) => void): this { use({ selectEl: this.el.appendChild(this.el.ownerDocument.createElement("select")), addOption() {}, onChange() {} }); return this; }
   addText(use: (text: unknown) => void): this {
     const inputEl = this.el.appendChild(this.el.ownerDocument.createElement("input"));
     const text = { inputEl, getValue: () => inputEl.value, setPlaceholder: () => text, setValue: (value: string) => { inputEl.value = value; return text; }, onChange: (then: (value: string) => void) => { inputEl.addEventListener("input", () => then(inputEl.value)); return text; } };

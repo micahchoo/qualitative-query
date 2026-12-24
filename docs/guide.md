@@ -306,7 +306,7 @@ The **Removed** list below the passages keeps every removed passage, also with *
 Select the arrows to move a passage up or down. With a keyboard, Tab to an arrow and press Enter.
 The passage stays in place on the screen where the page has room to scroll, so you can press the same arrow again.
 At the top or bottom of a page it can move on the screen. A second press on the same spot moves the same passage, or does nothing.
-A double-click on **Remove** takes one passage.
+A double-click on **Remove** takes one passage. Each button acts once for a double-click, and once for a key that you hold.
 **Use automatic order** returns to the order by score.
 
 You can do this with Jev scores and with local matches. Scores do not change.

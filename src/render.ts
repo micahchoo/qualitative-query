@@ -7,6 +7,7 @@ import { passages, SendRequest, type Sending } from "./send-request";
 import { ScopeLine, type Place } from "./scope-line";
 import type { AnswerNow, Novelty } from "./news";
 import { NewsLine, NOVELTIES, type Reading } from "./news-line";
+import { Arrivals, near, onePress, type Spot } from "./one-press";
 import type { Block, Judgement, Offer, QueryResult, QuerySpec } from "./types";
 
 /** Only the fence language changes; authored source content remains intact. */
@@ -61,17 +62,10 @@ export interface PanelContent {
 }
 
 const BELOW_PAGE = 25;
-/** A press this near the last one, in CSS pixels, is a press on the same spot. A double tap strays this far. */
-const SAME_SPOT = 16;
-/** Longer than the gap in a double press, shorter than it takes to read what arrived and mean to press it. */
-const ARRIVAL_MS = 400;
 /** A person on the way to Stop needs about this long to see that it went away. */
 const GONE_MS = 600;
 /** How long presses on one spot keep moving the passage they started with. */
 const MOVING_MS = 2000;
-interface Spot { x: number; y: number; at: number }
-const near = (spot: Spot | undefined, x: number, y: number, within: number): boolean =>
-  spot !== undefined && Math.hypot(spot.x - x, spot.y - y) <= SAME_SPOT && performance.now() - spot.at < within;
 const NOTHING_FOUND = "No matching passages found. Try a broader question.";
 /** Block IDs are not drawn, so adding one is no reason to draw a passage again. */
 const drawn = (block: Block): string => displayText(block).replace(/[ \t]*\^[A-Za-z0-9-]+[ \t]*$/gm, "").trimEnd();
@@ -135,13 +129,10 @@ export class ResultPanel extends Component {
   private rows: Row[] = [];
   private undoEl?: HTMLElement;
   private undo?: Component;
-  /** Where the pointer was last seen. */
-  private pointer?: { x: number; y: number };
-  /** Where a change put another control under a still pointer. */
-  private arrival?: Spot;
+  private readonly arrivals: Arrivals;
   /** Where Stop was when the check ended. For a moment nothing there takes a press. */
   private stopWas?: { box: DOMRect; at: number };
-  private moving?: Spot & { key: string; by: number };
+  private moving?: Spot & { action: string; key: string; by: -1 | 1 };
   private content?: PanelContent;
   private notices?: Component;
   private removed?: Component;
@@ -191,13 +182,14 @@ export class ResultPanel extends Component {
     this.removedEl.createEl("p", { cls: "qq-status", text: "Not shown above and not saved. This question remembers your choice." });
     this.removedList = this.removedEl.createDiv({ attr: { role: "list" } });
     for (const el of [this.staleEl, this.unreadableEl, this.toolsEl, this.detailsEl, this.below.el, this.kept.el, this.orderEl, this.removedEl]) el.hidden = true;
-    for (const type of ["pointerdown", "pointermove"] as const)
-      this.registerDomEvent(container, type, ({ clientX: x, clientY: y }) => { this.pointer = { x, y }; });
-    // A held key repeats its click. That is one press, and on these controls it would take one passage after another, or send an offer that nobody read.
-    this.registerDomEvent(container, "keydown", event => {
-      const action = (event.target as HTMLElement).dataset?.qqAction;
-      if (event.repeat && action && ["send", "scope", "remove", "keep-private", "include", "undo", "put-back", "forget", "mark-read", "undo-read"].includes(action)) event.preventDefault();
-    });
+    this.arrivals = new Arrivals(container);
+    this.register(onePress(container, { untimely: (event, control) => this.untimely(event, control), paced: control => control.dataset.qqAction?.startsWith("Move ") ?? false }));
+    // A picture that arrives, or nearby text, moves the passages under it without a word to anyone.
+    if (typeof ResizeObserver === "function") {
+      const sizes = new ResizeObserver(() => this.arrivals.resized());
+      sizes.observe(container);
+      this.register(() => sizes.disconnect());
+    }
   }
 
   onunload(): void { this.closed = true; window.clearInterval(this.ticking); this.container.empty(); }
@@ -522,7 +514,8 @@ export class ResultPanel extends Component {
    * focus in, or see first, stays at the same height; focus stays on the same control, or goes
    * to the same control of the passage that took its place.
    */
-  private holding(touched: string | undefined, change: () => void): void {
+  private holding(touched: string | undefined, change: () => void): void { this.arrivals.during(() => this.keepPlace(touched, change)); }
+  private keepPlace(touched: string | undefined, change: () => void): void {
     const { container } = this, doc = container.ownerDocument;
     const gone = (el: Element) => !el.isConnected || Boolean(el.closest("[hidden], .qq-held"));
     const active = doc.activeElement as HTMLElement | null;
@@ -541,7 +534,6 @@ export class ResultPanel extends Component {
     // While Stop is on the screen it keeps its place there, before any passage: a hand may be on its way to it.
     // So do the buttons of the marks just after a press on one of them.
     const stop = this.newsLine.held() ?? this.stopButton, stopBox = gone(stop) ? undefined : stop.getBoundingClientRect(), holdStop = touched === undefined && stopBox && inView(stopBox);
-    const under = this.underPointer();
     const anchor = seen[first], anchorList = anchor?.el.parentElement, slot = anchorList ? this.rowsIn(anchorList).indexOf(anchor.el) : -1;
 
     change();
@@ -555,19 +547,10 @@ export class ResultPanel extends Component {
       const [el, top] = !gone(anchor.el) ? [anchor.el, anchor.top] : heir ? [heir, anchor.top] : above ? [above.el, above.top] : [];
       if (el && top !== undefined) scroller.scrollTop += el.getBoundingClientRect().top - top;
     }
-    const now = this.underPointer();
-    if (this.pointer && now && now !== under) this.arrival = { ...this.pointer, at: performance.now() };
     if (!focused || doc.activeElement === focused && !gone(focused)) return;
     const target = !gone(focused) ? focused : ofNews ? this.container : this.successor(focused.dataset.qqAction, focusedRow?.dataset.qqRow ?? touched, list, index);
     target.focus({ preventScroll: true });
     if (touched !== undefined) target.scrollIntoView({ block: "nearest" });
-  }
-
-  /** The name of the control the pointer rests on: a passage and an action, not an element. */
-  private underPointer(): string | undefined {
-    const { pointer, container } = this;
-    const control = pointer && container.ownerDocument.elementFromPoint?.(pointer.x, pointer.y)?.closest<HTMLElement>("[data-qq-action]");
-    return control && container.contains(control) ? `${control.closest<HTMLElement>("[data-qq-row], [data-qq-undo]")?.dataset.qqRow ?? ""}\u0000${control.dataset.qqAction}` : undefined;
   }
 
   private successor(action: string | undefined, key: string | undefined, list: HTMLElement | undefined, index: number): HTMLElement {
@@ -598,32 +581,32 @@ export class ResultPanel extends Component {
     });
   }
 
-  private aimedAtStop(x: number, y: number): boolean {
-    const { stopWas } = this;
-    return !!stopWas && performance.now() - stopWas.at < GONE_MS && x >= stopWas.box.left && x <= stopWas.box.right && y >= stopWas.box.top && y <= stopWas.box.bottom;
+  /**
+   * A press just after a control arrived was meant for what stood there before. `onePress` has already taken away the
+   * second half of a double press. Arrows go further: where the page has no room to hold the passage under the
+   * pointer, pressing the same spot again still moves the passage the reader is moving.
+   */
+  private untimely(event: MouseEvent, control: HTMLElement): boolean {
+    const { stopWas, moving } = this, { clientX: x, clientY: y } = event, action = control.dataset.qqAction;
+    if (action === "stop") return false; // Stop always counts.
+    if (moving?.action === action && near(moving, event, MOVING_MS)) return false;
+    if (stopWas && performance.now() - stopWas.at < GONE_MS && x >= stopWas.box.left && x <= stopWas.box.right && y >= stopWas.box.top && y <= stopWas.box.bottom) return true;
+    // Check looks at this by itself, says why it sent nothing, and has a way through on a page that goes on moving.
+    return action !== "send" && this.arrivals.justCame(control);
   }
 
-  /**
-   * One press acts on one passage. After an action, the next passage's control slides under a
-   * pointer that has not moved, and the second half of a double press would land on it. So a
-   * control does not take a press just after it arrived under a still pointer. Arrows go
-   * further: where the page has no room to hold the passage under the pointer, pressing the
-   * same spot again still moves the passage the reader is moving.
-   */
   private button(owner: Component, parent: HTMLElement, action: string, text: string, press: (event: MouseEvent) => void, move?: { key: string; by: -1 | 1 }): HTMLElement {
     const button = parent.createEl("button", { text, attr: { type: "button" } });
     button.dataset.qqAction = action;
     owner.registerDomEvent(button, "click", event => {
-      const { clientX: x, clientY: y, detail } = event;
-      if (!detail) { press(event); return; } // From the keyboard or a screen reader: no pointer to be still.
-      const { moving } = this;
-      if (move && moving?.by === move.by && near(moving, x, y, MOVING_MS)) {
-        this.moving = { ...moving, at: performance.now() };
-        this.actions.move(moving.key, move.by);
+      if (!event.detail) { press(event); return; } // From the keyboard or a screen reader: no pointer to be still.
+      const { moving } = this, spot = { x: event.clientX, y: event.clientY, at: performance.now() };
+      if (move && moving?.action === action && near(moving, event, MOVING_MS)) {
+        this.moving = { ...moving, at: spot.at };
+        this.actions.move(moving.key, moving.by);
         return;
       }
-      if (action !== "stop" && (near(this.arrival, x, y, ARRIVAL_MS) || this.aimedAtStop(x, y))) return; // Stop always counts.
-      this.moving = move && { x, y, at: performance.now(), ...move };
+      this.moving = move && { ...spot, action, ...move };
       press(event);
     });
     return button;

@@ -1,5 +1,6 @@
 import { Modal, Notice, Setting, type App } from "obsidian";
 import { createUniqueNote } from "./notes";
+import { onePress } from "./one-press";
 import { parseQuery } from "./query";
 import type { Scopes } from "./scope";
 
@@ -20,9 +21,10 @@ export function queryMarkdown(question:string,preset:string,include:string,exclu
   return `# ${line(question)}\n\n\`\`\`qualitative-query\nquestion: ${line(question)}\nmode: generic\ninstructions: ${p.instructions}\ntrue: ${line(include)||p.yes}\nfalse: ${line(exclude)||p.no}\nlimit: 6\nthreshold: 0.5\nadjacent: 0${(["folder","tag","period"] as const).filter(name=>line(where[name])).map(name=>`\n${name}: ${line(where[name])}`).join("")}\n\`\`\`\n`;
 }
 export class QueryBuilder extends Modal {
+  private letGo?:()=>void;
   constructor(app:App,private readonly folder:string,private readonly scopes:Pick<Scopes,"look">){super(app);}
   onOpen():void {
-    const el=this.contentEl;el.empty();el.createEl("h2",{text:"Ask your vault"});
+    this.letGo=onePress(this.containerEl);const el=this.contentEl;el.empty();el.createEl("h2",{text:"Ask your vault"});
     el.createEl("p",{text:"Find passages that answer your question. Save them in a note to connect their sources."});
     let question="",preset="relevant",include="",exclude="";
     new Setting(el).setName("Question").addTextArea(t=>t.setPlaceholder("How does solitude differ from loneliness?").onChange(v=>question=v).inputEl.setAttribute("aria-label","Question"));
@@ -51,5 +53,5 @@ export class QueryBuilder extends Modal {
       }catch(error){new Notice(error instanceof Error?error.message:String(error));b.setDisabled(false);}
     }));
   }
-  onClose():void{this.contentEl.empty();}
+  onClose():void{this.letGo?.();this.contentEl.empty();}
 }
