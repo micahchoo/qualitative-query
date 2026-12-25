@@ -114,3 +114,26 @@
   .qq-ask .setting-item-control { margin-top: var(--size-4-2); justify-content: start; flex-wrap: wrap; }
   .qq-ask :is(textarea, select) { width: 100%; min-width: 0; max-width: 100%; }
 }
+/* What would change in a saved selection. The list scrolls, and the buttons below it stand still. */
+.modal-content.qq-refresh { display: flex; flex-direction: column; min-height: 0; max-height: 75vh; }
+.qq-refresh > * { flex: none; }
+.qq-refresh > .qq-refresh-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.qq-refresh [hidden] { display: none; }
+.qq-refresh h3 { margin: 1em 0 0.25em; font-size: var(--font-ui-medium); }
+.qq-refresh-group > summary { margin-top: 0.75em; }
+.qq-refresh-group > p { margin: 0.25em 0; }
+.qq-change { padding: 0.65em 0; border-top: 1px solid var(--background-modifier-border); }
+.qq-change-path { color: var(--text-muted); font-size: var(--font-ui-smaller); overflow-wrap: anywhere; }
+.qq-change-words { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0.25em 0; }
+.qq-change-acts { display: flex; flex-wrap: wrap; gap: 0.25em 1.25em; margin-top: 0.35em; }
+.qq-change-acts label { display: flex; align-items: center; gap: 0.5em; }
+.qq-refresh-foot { padding-top: 0.5em; border-top: 1px solid var(--background-modifier-border); }
+.qq-refresh-foot p { margin: 0.25em 0; }
+.qq-refresh-foot button[aria-disabled="true"] { opacity: 0.4; cursor: default; box-shadow: none; }
+.qq-refresh-foot button { height: auto; min-height: var(--input-height); white-space: normal; }
+.is-phone .qq-refresh-foot button { width: auto; }
+.is-mobile .qq-refresh-foot button, .is-mobile .qq-change-acts label, .is-mobile .qq-saved button { min-height: 44px; }
+.is-mobile .qq-refresh summary { padding-block: 12px; min-height: 44px; box-sizing: border-box; }
+.qq-refresh :is(button, summary, input):focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 1px; }
+.qq-saved { margin-bottom: 0.25em; font-size: var(--font-ui-small); }
+.qq-saved-note { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25em 0.75em; overflow-wrap: anywhere; }

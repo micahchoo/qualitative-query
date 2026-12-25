@@ -2,6 +2,7 @@
 import { expect, it } from "vitest";
 import { MarkdownView, type App, type TFile } from "obsidian";
 import { insertInNote } from "../src/open-note";
+import { applied } from "../src/saved-note";
 import { withMark } from "../src/private-notes";
 
 /**
@@ -14,7 +15,7 @@ function note(text: string, panes: number) {
     steps.push([]);
     const pane = Object.assign(Object.create(MarkdownView.prototype) as MarkdownView, {
       words: text, file, getMode: () => "source", getViewData: () => pane.words,
-      editor: { getValue: () => pane.words, offsetToPos: (at: number) => at, replaceRange: (put: string, at: number) => { steps[i].push(pane.words); pane.words = pane.words.slice(0, at) + put + pane.words.slice(at); } },
+      editor: { getValue: () => pane.words, offsetToPos: (at: number) => at, transaction: ({ changes }: { changes: Array<{ from: number; to: number; text: string }> }) => { steps[i].push(pane.words); pane.words = applied(pane.words, changes); } },
       save: async () => {
         const saved = pane.words;
         await Promise.resolve();

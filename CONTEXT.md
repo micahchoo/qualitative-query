@@ -25,4 +25,8 @@
 - **Choice**: A reader's decision about a question's passages: include, remove, or place. Kept in the query note.
 - **Removed passage**: A match the reader took out of the selection. It is listed, not saved, and can be put back.
 - **Saved selection**: A note containing source-linked passages in a fixed order. Passage text updates with its source.
+- **Comparison**: What a saved selection holds, beside what its question shows now. It writes nothing and sends nothing.
+- **Comes, goes, moved, reworded, the same**: What a comparison says about one passage. “Moved” means the same words or block ID in another note or place. “Reworded” means other words under the same block ID than at the save.
+- **Record**: The comment at the end of a saved selection: a fingerprint of the question and of each passage. No words, and nothing for a private passage.
+- **Own words**: Each line of a saved selection that the plugin did not write, and each embed inside such a line. No write touches them.
 - **Context**: Notes explicitly chosen to help Jev interpret a question.

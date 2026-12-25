@@ -206,6 +206,13 @@ export class PrivateNotes {
     return markOf(path, "") ?? now ?? (facts ? facts.mark ?? this.seen(facts.file) : "the note could not be read");
   }
 
+  /** Why this one note is private, from what it says at this moment. Unlike `why`, it needs no look at the other notes. */
+  async now(file: TFile): Promise<string | undefined> {
+    if (this.marking.has(file.path)) return "you marked the note just now";
+    try { return (await this.texts.read(file, true)).map(text => markOf(file.path, text)).find(Boolean) ?? this.seen(file); }
+    catch { return "the note could not be read"; }
+  }
+
   /** Why this passage does not go to Jev. */
   passage(path: string, text: string, texts?: string[]): Kept | undefined {
     const why = this.why(path, texts), shown = why ? undefined : this.shown(text, path);

@@ -114,8 +114,8 @@ function listItems(lines: string[], start: number, end: number): ParsedListItem[
   });
 }
 
-/** This plugin's own record in a query note. It is no part of what the person wrote. */
-const choiceComment = /^<!-- qualitative-query-(?:inclusions|review): .* -->$/;
+/** This plugin's own record in a query note or a saved selection. It is no part of what the person wrote. */
+const choiceComment = /^<!-- qualitative-query-(?:inclusions|review|saved): .* -->$/;
 
 /** The fenced parts of a note, as text offsets, and whether the last one is never closed. */
 export function fencedSpans(source: string): { spans: Array<[number, number]>; open: boolean } {

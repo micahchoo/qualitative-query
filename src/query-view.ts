@@ -1,11 +1,13 @@
 import { MarkdownRenderChild, Notice, TFile, type App } from "obsidian";
-import { applyChoices, editChoices, inclusionFor, moveEdit, placedIds, questionKey, readChoices, refKey, updateChoices, type ChoiceEdit, type Choices, type Review } from "./manual-selection";
+import { Answers, type Asked } from "./answers";
+import { editChoices, inclusionFor, moveEdit, questionKey, readChoices, refKey, updateChoices, type ChoiceEdit, type Choices, type Review } from "./manual-selection";
+import { offerNote, openInFront, watchTyping } from "./open-note";
 import { bakeNote, PendingSave } from "./bake";
 import { parseQuery, QUERY_FENCE, resolveContext } from "./query";
 import { ResultPanel, type PanelActions } from "./render";
 import type { Sending } from "./send-request";
-import { displayText, expandBlock } from "./markdown";
-import { visibleSelection, type Expansion, type ShownPassage } from "./selection";
+import { displayText } from "./markdown";
+import type { ShownPassage } from "./selection";
 import { ViewState } from "./view-state";
 import { holdsBlock, type CheckReport, type Checks } from "./check";
 import type { QueryEngine } from "./engine";
@@ -18,7 +20,7 @@ import type { Reading } from "./news-line";
 import type { ReadMarks } from "./read-marks";
 import type { Settings } from "./settings";
 import type { Origin } from "./origins";
-import type { Asker, Asking } from "./private-notes";
+import type { Asking } from "./private-notes";
 import type { Judgement, Offer, QueryResult, QuerySpec } from "./types";
 
 /** What a view reads from the plugin. The plugin is one; a test can be another. */
@@ -37,6 +39,10 @@ export interface QueryViewHost {
   checks: Checks;
   /** Read again the notes that could not be read, then update every open question. */
   readAgain(): Promise<void>;
+  /** The saved selections of this question note, newest first. */
+  savedFrom(path: string): TFile[];
+  /** Show what would change in one of them. */
+  openRefresh(saved: TFile): void;
   /** Write the private mark in this note. Says what was done, or why not. */
   keepPrivate(path: string): Promise<string>;
   stopped: boolean;
@@ -90,6 +96,7 @@ type Decide = (now: Current) => ChoiceEdit | undefined | Promise<ChoiceEdit | un
  * 0.4.0 an action was dropped when a write or a refresh was under way.
  */
 export class QueryView extends MarkdownRenderChild {
+  private readonly answers: Answers;
   private readonly state = new ViewState();
   private run?: AbortController;
   private panel?: ResultPanel;
@@ -128,7 +135,7 @@ export class QueryView extends MarkdownRenderChild {
     private readonly blockSource?: string,
     private readonly autoKey?: string,
     private readonly draft?: Draft,
-  ) { super(el); }
+  ) { super(el); this.answers = new Answers(plugin); }
 
   get path(): string { return this.draft?.path ?? this.note?.path ?? this.sourcePath; }
 
@@ -155,7 +162,7 @@ export class QueryView extends MarkdownRenderChild {
   readonly older = (on: QuerySpec | undefined = this.painted?.spec): string | undefined => {
     if (!this.draft || !on) return undefined;
     let now: string | undefined;
-    try { now = this.draft.block === undefined ? undefined : answerKey(this.read(this.draft).spec); } catch { /* A context note went away. */ }
+    try { now = this.draft.block === undefined ? undefined : answerKey(this.answers.read(this.draft).spec); } catch { /* A context note went away. */ }
     return now === answerKey(on) ? undefined : on.question;
   };
   /** What the rows on the screen show. A newer answer is `current` a moment before its rows are there. */
@@ -173,26 +180,10 @@ export class QueryView extends MarkdownRenderChild {
   get answer(): readonly ShownPassage[] | undefined { return this.painted && this.older() === undefined ? this.painted.shown : undefined; }
 
   /** What another wording finds now. It draws nothing. */
-  async answerTo(other: Pick<Draft, "path" | "text" | "block" | "from">, signal: AbortSignal): Promise<ShownPassage[]> {
-    await this.plugin.index.whenReady();
-    const { spec, asker } = this.read(other), choices = readChoices(other.text, spec), base = await this.search(spec, choices, asker, signal);
-    if (base.status === "error") throw new Error(base.error);
-    return (await this.compose(base, spec, choices)).shown;
-  }
+  async answerTo(other: Asked, signal: AbortSignal): Promise<ShownPassage[]> { return (await this.answers.to(other, signal)).shown; }
 
   /** Every choice asked for until now is in the draft when this ends. */
   async chosen(): Promise<void> { await this.turn; await this.writing; }
-
-  private read({ path, text, block, from }: Pick<Draft, "path" | "text" | "block" | "from">): { spec: QuerySpec; asker: Asker } {
-    const spec = parseQuery(path, text, this.plugin.settings.queryFolder, block);
-    spec.contextPaths = [...resolveContext(this.plugin.app, { path }, spec.contextPaths)];
-    return { spec, asker: { path, text, from } };
-  }
-
-  private async search(spec: QuerySpec, choices: Choices, asker: Asker, signal: AbortSignal): Promise<QueryResult> {
-    const { index, engine, settings } = this.plugin, placed = await placedIds(choices, path => index.blocksForPath(path));
-    return engine.run(spec, settings.candidateLimit, settings.resultLimit, spec.threshold ?? settings.threshold, signal, placed, asker);
-  }
 
   onunload(): void {
     this.state.stop();
@@ -236,7 +227,7 @@ export class QueryView extends MarkdownRenderChild {
       const panel = this.openPanel();
       if (!this.current || before !== asked) this.progress("Finding passages locally…");
       panel.older(this.older());
-      const result = await this.search(spec, readChoices(text, spec), draft ? { path: file.path, text, from } : file.path, run.signal);
+      const result = await this.answers.search(spec, readChoices(text, spec), draft ? { path: file.path, text, from } : file.path, run.signal);
       if (!current()) return;
       await this.settle(result, spec, current);
       if (!current()) return;
@@ -249,7 +240,7 @@ export class QueryView extends MarkdownRenderChild {
 
   /** The question that the note asks here now, whatever is on screen. A check looks at this before it sends. */
   async asked(): Promise<Asking | undefined> {
-    if (this.draft) try { if (this.draft.block === undefined || this.closing.signal.aborted) return undefined; const { spec, asker } = this.read(this.draft); return { question: askedKey(spec), asker }; } catch { return undefined; }
+    if (this.draft) try { if (this.draft.block === undefined || this.closing.signal.aborted) return undefined; const { spec, asker } = this.answers.read(this.draft); return { question: askedKey(spec), asker }; } catch { return undefined; }
     try {
       const file = this.queryFile(), texts = await this.plugin.texts.read(file);
       if (this.closing.signal.aborted) return undefined;
@@ -282,7 +273,7 @@ export class QueryView extends MarkdownRenderChild {
         const { current } = this;
         if (!current?.base.update) return;
         const base = current.base.update();
-        this.current = { ...current, base, ...await this.compose(base, current.spec, current.choices) };
+        this.current = { ...current, base, ...await this.answers.compose(base, current.spec, current.choices) };
         await this.draw();
       }).catch(error => console.warn("Qualitative Query: answers could not be shown", error));
     }, FOLLOW_MS);
@@ -318,7 +309,7 @@ export class QueryView extends MarkdownRenderChild {
 
   private openPanel(): ResultPanel {
     if (!this.panel) {
-      this.panel = this.addChild(new ResultPanel(this.plugin.app, this.containerEl, this.expand, this.actions, this.draft && this.older));
+      this.panel = this.addChild(new ResultPanel(this.plugin.app, this.containerEl, this.answers.expand, this.actions, this.draft && this.older));
       if (this.draft) this.panel.progress(null);
     }
     return this.panel;
@@ -334,14 +325,6 @@ export class QueryView extends MarkdownRenderChild {
     this.panel = undefined; this.current = this.painted = undefined; this.broken = false; this.retry = undefined; this.statusFor = undefined;
     this.containerEl.empty();
     this.containerEl.removeClass("qq-view");
-  }
-
-  private readonly expand: Expansion = (candidate, adjacent) => expandBlock(candidate, this.plugin.index.blocksForPath(candidate.path), adjacent);
-
-  /** What is saved is what is shown: one Selection, read by the panel and the save alike. */
-  private async compose(base: QueryResult, spec: QuerySpec, choices: Choices): Promise<Pick<Current, "review" | "shown">> {
-    const review = await applyChoices(choices, base, path => this.plugin.index.blocksForPath(path), this.plugin.index.unreadable);
-    return { review, shown: visibleSelection(review.result.judgements, spec.adjacent ?? 0, this.expand) };
   }
 
   /** The answer beside what the reader read of it before. An answer that is only an error is none. */
@@ -399,7 +382,7 @@ export class QueryView extends MarkdownRenderChild {
       const stored = readChoices(this.draft ? this.draft.text : await this.plugin.app.vault.read(this.queryFile()), spec);
       const edits = [...before, ...this.unsaved.filter(edit => !before.includes(edit))].filter(edit => questionKey(edit.spec) === key);
       const choices = edits.reduce((choices, { edit }) => editChoices(choices, edit), stored);
-      const next = { base, spec, choices, ...await this.compose(base, spec, choices) };
+      const next = { base, spec, choices, ...await this.answers.compose(base, spec, choices) };
       if (!wanted()) return;
       this.broken = this.behind = false;
       this.current = { ...next, undo: this.current && questionKey(this.current.spec) === key ? this.current.undo : undefined };
@@ -414,7 +397,7 @@ export class QueryView extends MarkdownRenderChild {
     this.dropOldStatus(panel, current);
     const passage = current.undo && review.removed.find(({ state, judgement }) => state === "active" && judgement && refKey(review.refs.get(judgement.candidate.id)!) === current.undo!.key);
     const reading = await this.reading(current);
-    await panel.show({ spec, review, shown, settled: true, sending: this.sending(), place: this.place(), reading, unreadable: this.plugin.index.unreadable, undo: passage && { passage, ...current.undo! } }, touched);
+    await panel.show({ spec, review, shown, settled: true, sending: this.sending(), place: this.place(), reading, unreadable: this.plugin.index.unreadable, saved: this.draft ? [] : this.plugin.savedFrom(this.path), undo: passage && { passage, ...current.undo! } }, touched);
     this.painted = current;
     if (this.older() === undefined) this.progress(null);
     this.draft?.drawn();
@@ -442,7 +425,7 @@ export class QueryView extends MarkdownRenderChild {
       }
       this.closePanel();
       const asked = spec ?? { question: "", folder: this.plugin.settings.queryFolder, contextPaths: [], criteria: { mode: "generic" as const } };
-      const { review, shown } = await this.compose({ status: "error", candidates: [], judgements: [], error: message }, asked, { included: [], removed: [], order: [] });
+      const { review, shown } = await this.answers.compose({ status: "error", candidates: [], judgements: [], error: message }, asked, { included: [], removed: [], order: [] });
       const panel = this.openPanel();
       await panel.show({ spec: asked, review, shown, settled: false, sending: this.sending(), unreadable: this.plugin.index.unreadable });
       this.broken = true;
@@ -474,7 +457,7 @@ export class QueryView extends MarkdownRenderChild {
       this.unsaved.push({ spec, edit });
       void (this.writing ??= this.write());
       const choices = editChoices(before.choices, edit);
-      const after: Current = this.current = { base, spec, choices, ...await this.compose(base, spec, choices) };
+      const after: Current = this.current = { base, spec, choices, ...await this.answers.compose(base, spec, choices) };
       if (edit.kind === "remove") {
         const at = position(before.review, before.shown, touched);
         after.undo = { key: touched, after: at > 0 ? refKey(before.review.refs.get(before.shown[at - 1].judgement.candidate.id)!) : undefined };
@@ -552,6 +535,7 @@ export class QueryView extends MarkdownRenderChild {
     undoInclusion: judgement => this.act("", async () => ({ kind: "undo-include", entry: await inclusionFor(judgement) }), (_before, { shown }) => `Inclusion undone. ${count(shown.length)} left.`),
     forgetInclusion: ({ entry }) => this.act("", () => ({ kind: "undo-include", entry }), () => "Inclusion removed."),
     save: () => { void this.save(); },
+    compareSaved: saved => this.plugin.openRefresh(saved),
     tryWords: () => { const { current } = this; if (current) void this.savedText().then(text => this.plugin.tryWords(current.spec, text, this.path)).catch((error: unknown) => { new Notice(error instanceof Error ? error.message : String(error)); }); },
     startEmpty: () => this.draft?.startEmpty(),
     retry: () => { void this.refresh(); },
@@ -577,14 +561,16 @@ export class QueryView extends MarkdownRenderChild {
     const passages = this.statusFor = this.passages(current);
     const save = this.retry?.passages === passages ? this.retry.save : () => bakeNote(this.plugin.app,
       { ...current.review.result, judgements: current.shown.map(({ judgement }) => judgement) }, current.spec, this.path, {
-        signal: this.closing.signal,
+        signal: this.closing.signal, wide: this.wide && this.where !== undefined,
         onWait: (pending, ms) => panel.saving(true, `Waiting for ${pending} source links · timeout in ${Math.ceil(ms / 1000)}s.`),
       });
+    const typing = watchTyping(this.containerEl);
     this.retry = undefined; this.saving = true;
     panel.saving(true, "");
     let file: TFile;
     try { file = await save(); }
     catch (error) {
+      typing.stop();
       if (this.closing.signal.aborted) return;
       if (error instanceof PendingSave) this.retry = { passages, save: error.retry };
       panel.saving(false, error instanceof Error ? error.message : String(error), this.retry ? "Retry save" : undefined);
@@ -595,8 +581,12 @@ export class QueryView extends MarkdownRenderChild {
     }
     const { unjudged = 0, skipped = 0, changed = 0 } = current.base.stats ?? {}, missed = unjudged + skipped - changed;
     panel.saving(false, ["Saved.", missed && `The note says that ${missed} matches were not judged by Jev.`, current.shown.some(({ judgement }) => judgement.changed) && "The note marks what changed since Jev read it.", current.shown.some(({ judgement }) => judgement.kept) && "The note marks the passages that do not go to Jev."].filter(Boolean).join(" "));
+    const typed = typing.typed(), open = () => openInFront(this.plugin.app, file);
+    typing.stop();
+    // Reading view takes no letters. If the note came to the front under a person who types, theirs would go nowhere.
+    if (typed) { offerNote(`Passages saved in ${file.path}. The note did not open, because you were typing. `, () => { void open(); }); return; }
     new Notice("Passages saved. Open a source note’s backlinks to see the connection.");
-    await this.plugin.app.workspace.getLeaf(true).openFile(file, { state: { mode: "preview" } });
+    await open();
   }
 }
 

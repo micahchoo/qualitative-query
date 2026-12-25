@@ -41,15 +41,16 @@ const hashes = new WeakMap<Block, Promise<string>>();
 /** Ignore native IDs added by Save passages, but never silently match changed prose. */
 function fingerprint(block: Block): Promise<string> {
   let hash = hashes.get(block);
-  if (!hash) {
-    hash = crypto.subtle.digest("SHA-256", new TextEncoder().encode(words(block)))
-      .then(digest => Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join(""));
-    hashes.set(block, hash);
-  }
+  if (!hash) hashes.set(block, hash = hashOf(words(block)));
   return hash;
 }
+const hashOf = async (text: string): Promise<string> => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))), byte => byte.toString(16).padStart(2, "0")).join("");
 /** Enough of the hash to tell passages of one note apart; the comment sits in the reader's note. */
 const short = (hash: string): string => hash.slice(0, 16);
+
+export const textName = async (text: string): Promise<string> => short(await hashOf(text));
+/** The name of a passage's words, the same with and without its block ID. */
+export const wordsName = async (block: Block): Promise<string> => short(await fingerprint(block));
 
 /** Choices belong to the question, its rubric and its context. Changing any of them starts afresh. */
 export function questionKey(spec: QuerySpec): string {

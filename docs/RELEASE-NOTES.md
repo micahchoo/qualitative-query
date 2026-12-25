@@ -1,3 +1,33 @@
+# 0.10.0
+
+**See what would change in a saved selection, before it is written.** Open a note that **Save passages** made, and run **See what would change in this saved selection**. The command is also in the menu of the note, and a button is below the question itself.
+
+The dialog compares the saved note with the answer that the question has now:
+
+- passages that are not in the note yet
+- passages that are not in the answer now, with the reason
+- passages that moved to another note, where the saved note shows an error now
+- passages that somebody reworded since you saved them
+- passages in a note that is private now
+- passages that you took out of the note yourself
+
+Nothing is chosen for you. Select the changes that you want, then **Write**. The plugin writes only these, into the same note.
+
+- Your own words in the note stay as they are, where they are. A new passage goes after the last passage and after what you wrote under it.
+- A passage that you put in a sentence, a list or a quote of your own is never touched. This is also true when your words are directly above or below it, without an empty line.
+- **Undo the last write** brings back each character of the note. It works until Obsidian closes, and only if the note did not change after the write. In an open editor, Ctrl+Z (Cmd+Z) works too. Block IDs that a write added to your source notes stay, as after a save.
+- If your notes change while you choose, nothing is written. You see the new list first.
+- The words of a private passage are not shown until you ask for them, and **Choose all** leaves it out.
+- To compare sends nothing to Jev.
+
+To know what was reworded, a saved note now ends with a comment that Reading view does not show. It holds a short fingerprint of the question and of each passage, and no words. A private passage gets no fingerprint. Notes from version 0.9.0 and older do not have this comment, so the first look cannot tell which passages were reworded.
+
+**Fixed: letters could be lost while passages were saved.** If you typed in another note, the saved note opened over it in Reading view, and your next letters went nowhere. Now the saved note stays closed while you type, and a message has a button to open it.
+
+**Fixed: a long question in Hindi, Chinese or another script could not be saved.** The file name was too long for the disk. Now it is shortened to fit. A name does not end in half an emoji, and does not begin with a dot, because Obsidian does not show such a note. Names that worked before stay the same.
+
+Saved questions, choices, marks, settings and scores from versions 0.4.0 to 0.9.0 still load, and version 0.9.0 opens the notes that 0.10.0 writes. Touch is tested in phone emulation, not on a phone.
+
 # 0.9.0
 
 **Try a question before you save it.** Run **Try a question** and type. The passages come while you type, in a tab of their own.

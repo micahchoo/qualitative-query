@@ -106,6 +106,8 @@ Saving passages adds missing block IDs to source notes and waits for Obsidian to
 It preserves existing IDs and never overwrites an earlier selection.
 Open a source note's Backlinks pane to return to the saved selection.
 
+Later, open the saved note and run **See what would change in this saved selection**. You see which passages come, go, moved or were reworded. Select the changes that you want, then **Write**. Your own words in the note stay. See [the guide](docs/guide.md#refresh-a-saved-selection).
+
 The score is a selection aid, not proof of relevance. Read the passages before you save them, and remove the ones that do not help.
 
 ## Settings

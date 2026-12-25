@@ -4,13 +4,15 @@ import { parseObject, record } from "./validation";
 declare const EMBEDDING_WORKER_SOURCE: string;
 import { QueryBuilder } from "./builder";
 import { BAKED_FOLDER } from "./bake";
+import { RefreshDialog } from "./refresh-dialog";
+import { isSaved } from "./saved-note";
 import { Fingerprints } from "./fingerprints";
 import { NoteTexts } from "./note-texts";
 import { onePress } from "./one-press";
-import { insertInNote } from "./open-note";
+import { insertInNote, openInFront } from "./open-note";
 import { PrivateNotes } from "./private-notes";
 import { askedKey, Scopes } from "./scope";
-import { Notice, Plugin, TFile, TFolder, type MarkdownPostProcessorContext, type TAbstractFile } from "obsidian";
+import { MarkdownView, Notice, Plugin, TFile, TFolder, type MarkdownPostProcessorContext, type TAbstractFile } from "obsidian";
 import { EmbeddingIndex } from "./embeddings";
 import { downloadEmbeddings } from "./embedding-assets";
 import { LocalRetrieval } from "./retrieval";
@@ -34,6 +36,7 @@ import type { Block, QuerySpec } from "./types";
 /** Where this device keeps the name of the database with what was marked as read. */
 const MARKS = "qualitative-query-read-id";
 const MAX_CLOSED = 10;
+const SEE_CHANGES = "See what would change in this saved selection";
 
 export default class QualitativeQueryPlugin extends Plugin {
   settings: Settings = { ...DEFAULT_SETTINGS };
@@ -137,8 +140,31 @@ export default class QualitativeQueryPlugin extends Plugin {
     });
     this.addSettingTab(new SettingsTab(this.app, this));
     this.addCommand({ id: "reindex-vault", name: "Reindex vault", callback: () => void this.scan() });
+    this.addCommand({ id: "refresh-selection", name: SEE_CHANGES, checkCallback: checking => {
+      const file = this.app.workspace.getActiveFile(), saved = file && this.isSavedNote(file) ? file : undefined;
+      if (saved && !checking) this.openRefresh(saved);
+      return saved !== undefined;
+    } });
+    this.registerEvent(this.app.workspace.on("file-menu", (menu, file) => {
+      if (file instanceof TFile && this.isSavedNote(file)) menu.addItem(item => item.setTitle(SEE_CHANGES).setIcon("git-compare").onClick(() => this.openRefresh(file)));
+    }));
+    // The links of a new saved note are known a moment after it was made.
+    this.registerEvent(this.app.metadataCache.on("resolve", file => { if (file.path.startsWith(`${BAKED_FOLDER}/`)) for (const view of this.views) view.readChanged(); }));
     this.addCommand({ id: "refresh-queries", name: "Refresh open questions", callback: () => this.scheduleQueries() });
   }
+
+  /** Also a saved selection that a person moved to another folder, when it is on the screen. */
+  private isSavedNote(file: TFile): boolean {
+    if (file.extension !== "md") return false;
+    return file.path.startsWith(`${BAKED_FOLDER}/`) || this.app.workspace.getLeavesOfType("markdown").some(({ view }) => view instanceof MarkdownView && view.file === file && isSaved(view.getViewData()));
+  }
+  savedFrom(path: string): TFile[] {
+    const { resolvedLinks } = this.app.metadataCache, folder = this.app.vault.getAbstractFileByPath(BAKED_FOLDER), saved: TFile[] = [];
+    const walk = (at: TAbstractFile | null) => { if (at instanceof TFolder) at.children.forEach(walk); else if (at instanceof TFile && resolvedLinks[at.path]?.[path]) saved.push(at); };
+    walk(folder);
+    return saved.sort((a, b) => b.stat.ctime - a.stat.ctime);
+  }
+  openRefresh(saved: TFile): void { new RefreshDialog(this.app, this, saved, file => { void openInFront(this.app, file); }).open(); }
 
   private askVault(): void { new QueryBuilder(this.app, this.settings.queryFolder, this.scopes, this).open(); }
 

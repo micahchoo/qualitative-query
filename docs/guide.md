@@ -393,12 +393,53 @@ A nested list embed targets the source item, not the plugin's assembled ancestor
 Headings and frontmatter cannot be saved as exact passage embeds.
 The plugin rejects stale selections instead of editing a different passage.
 
-Saving again creates a new note. It does not overwrite your earlier selection.
+Saving again creates a new note. It does not overwrite your earlier selection. To bring the note that you have up to date, see [Refresh a saved selection](#refresh-a-saved-selection).
+If you type in another note while the plugin saves, the saved note does not open. A message has a button to open it.
 Changes to several source files cannot be atomic together.
 If a later file changes while saving passages, already-added IDs remain and are safe to keep.
 
 Read the passages before you save them.
 Use the [review pipeline](PIPELINE.md) for an auditable manual review.
+
+## Refresh a saved selection
+
+A saved selection shows each passage as it is in its source now. But it does not get new passages by itself, and if a passage moved to another note, it shows an error in its place.
+
+1. Open the saved note.
+2. Run **See what would change in this saved selection**, or select it in the menu of the note. Below the question, **See what would change** does the same. If you moved the saved note out of `Baked queries`, only the first two ways work.
+3. Select the changes that you want. **Choose all** selects the passages that come, go or moved.
+4. Select **Write**.
+
+To look writes nothing, and nothing goes to Jev. Passages that Jev did not judge are marked as local matches.
+
+| Group | What it means | What you can select |
+| --- | --- | --- |
+| Not in the note yet | The question shows it now. | **Add it** |
+| In the note, and not in the answer now | Its score is too low, you removed it, or the source does not have it. The dialog says which. | **Take it out** |
+| Moved to another place | The same passage is in another note. | **Show it from there**, **Take it out** |
+| Reworded since you saved them | The saved note already shows the new words. | **I have seen it**, **Take it out** |
+| In a note that is private now | The saved note still shows the words. | **Write “Private:” above it**, **Take it out** |
+| You took these out of the note | You deleted the link in the saved note. | **Bring it back** |
+| In your own words | The link is in a sentence, a list or a quote that you wrote, or your words are directly above or below it, without an empty line. | Nothing. Change it yourself. |
+
+### What a write changes
+
+- Only the lines of the passages that you selected, the date in the line “From”, and the comment at the end of the note.
+- A new passage goes after the last passage and after what you wrote under it, before the next heading or rule.
+- A source note gets a block ID if a new passage has none.
+- If the saved note begins with a sentence about how many matches Jev had judged, that sentence stays. The line “From” then says that the counts are from the save.
+
+If a passage that you selected changed while you were choosing, nothing is written, and you see the new list. If you or a sync wrote other words in the saved note meanwhile, they stay.
+
+### Take a write back
+
+Select **Undo the last write** in the dialog. This works also after you closed the dialog, until Obsidian closes. If the note changed after the write, the plugin does not undo, because your newer words would be lost. In an open editor you can use Ctrl+Z or Cmd+Z. Block IDs in source notes stay.
+
+### What the plugin remembers
+
+The saved note ends with a comment that begins with `qualitative-query-saved`. It holds a fingerprint of the question and of each passage. A fingerprint is a short number made from the words. It does not contain them, but a person who guesses the exact words can test the guess. A private passage gets no fingerprint. If a passage became private after the save, or you took it out, its fingerprint goes with the next write.
+
+If you delete the comment, the saved note still works. The plugin then cannot tell which passages were reworded, or which ones you took out.
 
 ## Cache and refresh
 

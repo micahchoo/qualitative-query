@@ -42,6 +42,8 @@ export interface PanelActions {
   move(key: string, by: -1 | 1): void;
   automaticOrder(): void;
   save(): void;
+  /** Show what would change in this saved selection. Nothing is written. */
+  compareSaved(saved: TFile): void;
   /** Ask again after an update failed. */
   retry(): void;
   /** Try other words for this question, beside its note. */
@@ -62,11 +64,14 @@ export interface PanelContent {
   place?: Place;
   /** What came, changed or went since the reader marked the answer. Absent when there is no answer. */
   reading?: Reading;
+  /** Notes in which passages of this question were saved, newest first. */
+  saved?: readonly TFile[];
   /** The passage just removed, and the one it stood behind, for a way back where the reader acted. */
   undo?: { passage: RemovedPassage; key: string; after?: string };
 }
 
 const BELOW_PAGE = 25;
+const SAVED_NAMED = 3;
 /** A person on the way to Stop needs about this long to see that it went away. */
 const GONE_MS = 600;
 /** How long presses on one spot keep moving the passage they started with. */
@@ -122,6 +127,8 @@ export class ResultPanel extends Component {
   private readonly toolsEl: HTMLElement;
   private readonly saveButton: HTMLElement;
   private readonly saveStatus: HTMLElement;
+  private readonly savedEl: HTMLElement;
+  private savedDrawn = "";
   private readonly otherWords: HTMLElement;
   private readonly detailsEl: HTMLDetailsElement;
   private readonly detailsSummary: HTMLElement;
@@ -172,6 +179,8 @@ export class ResultPanel extends Component {
     this.saveButton = this.button(this, this.toolsEl, "save", "Save passages", () => { if (this.saveButton.getAttribute("aria-disabled") !== "true") actions.save(); });
     this.toolsEl.createEl("small", { text: " Makes a note that links to these passages. Adds block IDs to their notes." });
     this.saveStatus = this.toolsEl.createEl("small", { attr: { role: "status" } });
+    this.savedEl = container.createDiv({ cls: "qq-saved" });
+    this.savedEl.hidden = true;
     this.otherWords = this.button(this, container.createDiv({ cls: "qq-other-words" }), "try-words", "Try other words", () => actions.tryWords());
     this.otherWords.hidden = true;
     this.detailsEl = container.createEl("details", { cls: "qq-details" });
@@ -274,6 +283,7 @@ export class ResultPanel extends Component {
       this.otherWords.hidden = !settled || this.olderNow !== undefined;
       this.older(this.olderNow?.(content.spec));
       this.drawSending();
+      this.drawSaved(settled ? content.saved ?? [] : []);
       this.drawUnreadable(content.unreadable);
       this.drawFacts(result, shown.length, content.sending);
       const rejected = this.unfold(this.below, below, content), hidden = this.unfold(this.kept, kept, content), marked = result.stats?.private ?? 0, held = result.stats?.held ?? 0, all = marked + held;
@@ -310,6 +320,21 @@ export class ResultPanel extends Component {
 
   /** What the reader must know about a mark that was not made. */
   tellNews(text: string): void { this.newsLine.say(text); }
+
+  /** Only when it changed: a button that is drawn again would drop the focus. */
+  private drawSaved(saved: readonly TFile[]): void {
+    const now = saved.map(({ path }) => path).join("\n");
+    this.savedEl.hidden = !saved.length;
+    if (now === this.savedDrawn) return;
+    this.savedDrawn = now;
+    this.savedEl.empty();
+    for (const file of saved.slice(0, SAVED_NAMED)) {
+      const row = this.savedEl.createDiv({ cls: "qq-saved-note" });
+      row.createSpan({ text: `Saved before in “${file.path.split("/").pop()!.replace(/\.md$/, "")}”.` });
+      this.button(this, row, "compare-saved", "See what would change", () => this.actions.compareSaved(file));
+    }
+    if (saved.length > SAVED_NAMED) this.savedEl.createDiv({ cls: "qq-status", text: `And in ${saved.length - SAVED_NAMED} older. In such a note, use the command “See what would change in this saved selection”.` });
+  }
 
   private drawUnreadable(paths: readonly string[]): void {
     this.unreadableEl.hidden = !paths.length;

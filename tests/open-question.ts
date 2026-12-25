@@ -87,7 +87,7 @@ export function open(notes: Record<string, string>, { jev = true, fence = FENCE,
     index: { whenReady: async () => {}, blocksForPath, unreadable: [], skipped: ["Queries"], get blocks() { return sources(); } } as unknown as QueryViewHost["index"],
     engine: engine(client, sources, path => readContextBlocks(app, path), "", cache, retrieve, checks, privacy, scopes), readAgain: async () => {},
     keepPrivate: async path => { await privacy.mark(files.get(path)!, update => process(files.get(path)!, update)); await (view.invalidate(), view.refresh()); return "marked"; },
-    writeChoices: (file, update) => process(file, update), tryWords() {},
+    writeChoices: (file, update) => process(file, update), tryWords() {}, savedFrom: () => [], openRefresh() {},
   };
   const mount = (source = fence) => { const el = document.body.appendChild(document.createElement("div")); const view = new QueryView(host, el, QUERY, source); view.load(); return { view, el }; };
   const { view, el } = mount();
