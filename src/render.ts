@@ -1,4 +1,5 @@
 import { Component, MarkdownRenderer, setIcon, TFile, type App } from "obsidian";
+import { claimsNothing, isAgainst, overview, verdict, whyFound } from "./against";
 import { displayText } from "./markdown";
 import { refKey, type MissingInclusion, type RemovedPassage, type Review } from "./manual-selection";
 import type { Expansion, ShownPassage } from "./selection";
@@ -9,6 +10,7 @@ import { ScopeLine, type Place } from "./scope-line";
 import type { AnswerNow, Novelty } from "./news";
 import { NewsLine, NOVELTIES, type Reading } from "./news-line";
 import { Arrivals, near, onePress, type Spot } from "./one-press";
+import { SHOWS_NOTE } from "./selected-words";
 import type { Block, Judgement, Offer, QueryResult, QuerySpec } from "./types";
 
 /** Only the fence language changes; authored source content remains intact. */
@@ -48,6 +50,8 @@ export interface PanelActions {
   retry(): void;
   /** Try other words for this question, beside its note. */
   tryWords(): void;
+  /** Look for what argues against the answer that the person expects. */
+  against(): void;
   /** Put this question beside another one. */
   beside(): void;
   /** In a tried question: a try with nothing of the note that this one began with. */
@@ -133,6 +137,7 @@ export class ResultPanel extends Component {
   private savedDrawn = "";
   /** What a person can do with the question itself. */
   private readonly more: HTMLElement;
+  private readonly againstButton: HTMLElement;
   private readonly detailsEl: HTMLDetailsElement;
   private readonly detailsSummary: HTMLElement;
   private readonly factsEl: HTMLElement;
@@ -187,6 +192,7 @@ export class ResultPanel extends Component {
     this.more = container.createDiv({ cls: "qq-other-words" });
     this.more.hidden = true;
     this.button(this, this.more, "try-words", "Try other words", () => actions.tryWords()).hidden = olderNow !== undefined;
+    this.againstButton = this.button(this, this.more, "against", "Find what argues against your answer", () => actions.against());
     this.button(this, this.more, "beside", "Put beside another question", () => actions.beside());
     this.detailsEl = container.createEl("details", { cls: "qq-details" });
     this.detailsEl.open = !olderNow && !container.ownerDocument.body.classList.contains("is-phone");
@@ -279,6 +285,7 @@ export class ResultPanel extends Component {
     const below = rows && await this.build(this.below.rows, this.page(this.below, content), content, true);
     const kept = below && await this.build(this.kept.rows, this.page(this.kept, content), content, true);
     if (!rows || !below || !kept) return false;
+    const against = isAgainst(content.spec.criteria);
     const anew = this.olderNow !== undefined && (!this.content || askedKey(this.content.spec) !== askedKey(content.spec));
     this.content = content;
     this.holding(touched, () => {
@@ -286,6 +293,7 @@ export class ResultPanel extends Component {
       if (anew) this.liveEl.setText("");
       this.toolsEl.hidden = !settled || !rows.length || this.olderNow !== undefined;
       this.more.hidden = !settled;
+      this.againstButton.hidden = against;
       this.older(this.olderNow?.(content.spec));
       this.drawSending();
       this.drawSaved(settled ? content.saved ?? [] : []);
@@ -300,14 +308,15 @@ export class ResultPanel extends Component {
       this.orderEl.hidden = !settled || !review.ordered;
       this.rows = this.place(this.listEl, this.rows, rows);
       this.drawNews(settled ? content.reading : undefined, shown);
-      this.drawUndo(settled ? content.undo : undefined);
-      this.drawRemoved(settled ? review.removed : [], content.unreadable);
+      this.drawUndo(settled ? content.undo : undefined, against);
+      this.drawRemoved(settled ? review.removed : [], content.unreadable, against);
     }, anew);
     return true;
   }
 
   private drawNews(reading: Reading | undefined, shown: ShownPassage[]): void {
     this.newsLine.show(reading, (parent, { path, lineStart, ...block }) => {
+      parent.setAttribute(SHOWS_NOTE, path);
       this.sourceLink(this, parent, path, () => lineStart);
       parent.createDiv({ cls: "qq-excerpt", text: excerpt({ path, lineStart, ...block }) });
     });
@@ -381,7 +390,7 @@ export class ResultPanel extends Component {
       const key = ref ? refKey(ref) : judgement.candidate.id;
       const newcomer = content.settled && content.review.ordered && judgement.place === undefined && !judgement.manuallyIncluded;
       const signature = JSON.stringify([drawn(judgement.candidate), !below && narrow, content.spec.adjacent, judgement.candidate.path, judgement.candidate.headingPath, judgement.score, judgement.contribution,
-        judgement.manuallyIncluded, judgement.unjudged, judgement.changed, judgement.kept?.why, judgement.readBefore, content.settled, newcomer, content.review.result.selection]);
+        isAgainst(content.spec.criteria) && content.spec.question, judgement.manuallyIncluded, judgement.unjudged, judgement.changed, judgement.kept?.why, judgement.readBefore, content.settled, newcomer, content.review.result.selection]);
       let row = known.get(key);
       if (row?.signature !== signature) {
         row = await this.draw(key, signature, passage, content, below, newcomer);
@@ -406,11 +415,12 @@ export class ResultPanel extends Component {
   }
 
   private async draw(key: string, signature: string, { judgement: first, block: drawnAs }: ShownPassage, { spec, review, settled }: PanelContent, below: boolean, newcomer: boolean): Promise<Row> {
-    const { app, actions } = this, local = review.result.selection === "local";
+    const { app, actions } = this, against = isAgainst(spec.criteria), local = review.result.selection === "local";
     const owner = new Component(), el = createDiv({ cls: "qq-result", attr: { role: "listitem" } });
     this.addChild(owner);
     el.tabIndex = -1;
     el.dataset.qqRow = key;
+    el.setAttribute(SHOWS_NOTE, first.candidate.path);
     const meta = el.createDiv({ cls: "qq-result-meta" });
     const ordinal = meta.createSpan({ cls: "qq-live" });
     this.sourceLink(owner, meta, first.candidate.path, () => row.judgement.candidate.lineStart);
@@ -420,9 +430,11 @@ export class ResultPanel extends Component {
     alone.hidden = true;
     meta.createSpan({ cls: "qq-breadcrumb", text: first.candidate.headingPath.join(" › ") });
     if (!local && !first.unjudged && !first.kept && spec.criteria.mode === "default") meta.createSpan({ text: first.contribution });
-    if (first.manuallyIncluded) meta.createSpan({ text: "Manually included" });
+    if (first.manuallyIncluded && !against) meta.createSpan({ text: "Manually included" });
     if (newcomer) meta.createSpan({ text: "New since you set the order" });
-    meta.createSpan({ cls: "qq-score", text: first.kept ? `${first.kept.marked ? "Private" : "Held back"} · local match${first.readBefore ? " · Jev read it before for this question" : ""}` : local ? "Local match" : first.unjudged ? "Local match · not judged" : `Jev score ${first.score.toFixed(2)}${first.changed ? " · changed since Jev read it" : ""}` });
+    meta.createSpan({ cls: "qq-score", text: first.kept ? `${first.kept.marked ? "Private" : "Held back"} · local match${first.readBefore ? " · Jev read it before for this question" : ""}` : against ? verdict(first, review.result.selection) : local ? "Local match" : first.unjudged ? "Local match · not judged" : `Jev score ${first.score.toFixed(2)}${first.changed ? " · changed since Jev read it" : ""}` });
+    if (first.kept && first.manuallyIncluded && against) meta.createSpan({ text: "You: argues against it" });
+    if (against) el.createDiv({ cls: "qq-status", text: whyFound(spec.question, first.candidate) });
     if (first.kept) el.createDiv({ cls: "qq-status", text: first.kept.marked ? `Kept from Jev, because ${first.kept.why}.` : `Held back, because ${first.kept.why}. To let Jev read this note, write private: false in its properties.` });
     const content = el.createDiv({ cls: "qq-source-content" });
 
@@ -456,10 +468,10 @@ export class ResultPanel extends Component {
     next.hidden = true;
     const arrows: Array<{ el: HTMLElement; name: string; blocked(position: number, count: number): boolean }> = [];
     if (settled) {
-      if (below) this.button(owner, bar, "include", "Include passage", () => actions.include(row.judgement));
-      else {
-        if (first.manuallyIncluded) this.button(owner, bar, "undo", "Undo inclusion", () => actions.undoInclusion(row.judgement));
-        this.button(owner, bar, "remove", "Remove", () => actions.remove(key));
+      if (below || (against && !first.manuallyIncluded)) this.button(owner, bar, "include", against ? "It argues against" : "Include passage", () => actions.include(row.judgement));
+      if (!below) {
+        if (first.manuallyIncluded) this.button(owner, bar, "undo", against ? "Take back" : "Undo inclusion", () => actions.undoInclusion(row.judgement));
+        this.button(owner, bar, "remove", against ? "It does not" : "Remove", () => actions.remove(key));
       }
       // Without a Jev key there is no one to keep it from.
       if (review.result.keeps && !first.kept?.marked) this.button(owner, bar, "keep-private", "Keep note private", () => actions.keepPrivate(first.candidate.path));
@@ -515,14 +527,14 @@ export class ResultPanel extends Component {
   }
 
   /** The Removed list can be a screen away, so what was removed and the way back also stay where it stood. */
-  private drawUndo(undo: PanelContent["undo"]): void {
+  private drawUndo(undo: PanelContent["undo"], against: boolean): void {
     this.undoEl?.remove(); this.undoEl = undefined;
     if (this.undo) this.removeChild(this.undo);
     this.undo = undefined;
     if (!undo?.passage.block) return;
     const el = this.undoEl = createDiv({ cls: "qq-undo" }), owner = this.undo = this.addChild(new Component());
     el.dataset.qqUndo = undo.key;
-    el.createSpan({ cls: "qq-excerpt", text: `Removed: ${excerpt(undo.passage.block)}` });
+    el.createSpan({ cls: "qq-excerpt", text: `${against ? "Does not argue against it" : "Removed"}: ${excerpt(undo.passage.block)}` });
     this.button(owner, el, "put-back", "Put back", () => this.actions.putBack(undo.passage));
     const before = undo.after === undefined ? undefined : this.rows.find(row => row.key === undo.after);
     this.listEl.insertBefore(el, before ? before.el.nextSibling : this.listEl.firstChild);
@@ -540,18 +552,25 @@ export class ResultPanel extends Component {
       warning.dataset.qqRow = `${lost.entry.path}\u0000${lost.entry.fingerprint}`;
       this.button(owner, warning, "forget", "Remove inclusion", () => this.actions.forgetInclusion(lost));
     }
-    if (result.status !== "ready") this.noticesEl.createDiv({ cls: result.status === "error" ? "qq-error" : "qq-status", text: result.error ?? NOTHING_FOUND });
+    if (isAgainst(spec.criteria) && result.status !== "error") {
+      if (claimsNothing(spec.question)) this.noticesEl.createDiv({ cls: "qq-warning", text: "This is a question. A question claims nothing, so nothing can argue against it. Write the answer that you expect." });
+      if (spec.scope && result.error) this.noticesEl.createDiv({ cls: "qq-status", text: result.error });
+      const about = overview(result, shown);
+      if (about) this.noticesEl.createDiv({ cls: "qq-status qq-overview", text: about });
+    }
+    else if (result.status !== "ready") this.noticesEl.createDiv({ cls: result.status === "error" ? "qq-error" : "qq-status", text: result.error ?? NOTHING_FOUND });
     else if (!shown.length && removed.length) this.noticesEl.createDiv({ cls: "qq-status", text: "You removed every passage. Put one back to save it." });
   }
 
-  private drawRemoved(removed: RemovedPassage[], unreadable: readonly string[]): void {
+  private drawRemoved(removed: RemovedPassage[], unreadable: readonly string[], against: boolean): void {
     const owner = this.removed = this.replace(this.removed);
     this.removedEl.hidden = !removed.length;
-    this.removedSummary.setText(`Removed (${removed.length})`);
+    this.removedSummary.setText(against ? `You said that these do not argue against it (${removed.length})` : `Removed (${removed.length})`);
     this.removedList.empty();
     for (const passage of removed) {
       const el = this.removedList.createDiv({ cls: "qq-removed-passage", attr: { role: "listitem" } });
       el.dataset.qqRow = refKey(passage.refs[0]);
+      el.setAttribute(SHOWS_NOTE, passage.path);
       const about = el.createDiv();
       const { block, state } = passage;
       if (block) this.sourceLink(owner, about, passage.path, () => block.lineStart); else about.createSpan({ text: passage.path });
@@ -593,6 +612,8 @@ export class ResultPanel extends Component {
     // While Stop is on the screen it keeps its place there, before any passage: a hand may be on its way to it.
     // So do the buttons of the marks just after a press on one of them.
     const stop = this.newsLine.held() ?? this.stopButton, stopBox = gone(stop) ? undefined : stop.getBoundingClientRect(), holdStop = touched === undefined && stopBox && inView(stopBox);
+    // A pointer that rests on a control: a late result must not put another one under it. The list of what other tries find is outside this view, and scrolls with it.
+    const under = touched === undefined && scroller ? Array.from(scroller.querySelectorAll<HTMLElement>(":is(button, a, summary, input):hover")).pop() : undefined, underBox = under && !gone(under) ? under.getBoundingClientRect() : undefined;
     const anchor = seen[first], anchorList = anchor?.el.parentElement, slot = anchorList ? this.rowsIn(anchorList).indexOf(anchor.el) : -1;
 
     change();
@@ -605,6 +626,7 @@ export class ResultPanel extends Component {
       if (scroller && down > scroller.clientHeight / 2) scroller.scrollTop = down;
     }
     else if (scroller && holdStop && !gone(stop)) scroller.scrollTop += stop.getBoundingClientRect().top - stopBox.top;
+    else if (scroller && under && underBox && inView(underBox) && !gone(under)) scroller.scrollTop += under.getBoundingClientRect().top - underBox.top;
     else if (scroller && anchor) {
       // Whatever took a vanished passage's slot takes its height too; past the end, the one above keeps its own.
       const heir = !gone(anchor.el) ? undefined : this.undoEl?.dataset.qqUndo === anchor.key ? this.undoEl

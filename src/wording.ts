@@ -7,9 +7,16 @@ export const PRESETS: Record<string, { name: string; instructions: string; yes: 
   distinctions: { name: "Distinctions", instructions: "Select passages that explain the distinction asked about.", yes: "It directly contrasts the concepts or gives an example demonstrating the difference.", no: "It discusses only one concept without explaining the distinction." },
   practices: { name: "Concrete practices", instructions: "Select passages describing an actionable practice relevant to the question.", yes: "It describes what someone does and why or what changes as a result.", no: "It only praises an ideal or names a practice without describing it." },
   evidence: { name: "Evidence", instructions: "Select passages providing specific evidence relevant to the question.", yes: "It describes an observation, study, event, or concrete example supporting a claim.", no: "It only asserts a claim, uses a metaphor, or mentions evidence without describing it." },
+  // Jev gets these words, and a note is known by them. A change would make other questions of those that are saved.
+  against: { name: "What argues against my sentence", instructions: "The question is a claim that the reader holds. Select passages that argue against this claim.", yes: "It gives a reason, a finding, an experience, or an exception that, if true, makes the claim less likely or true in fewer cases.", no: "It supports the claim, only shares its subject or its words, or names an objection in order to reject it." },
 };
+/** The words are a sentence that the person holds for true. */
+export const AGAINST = "against";
 /** The rules are those of the saved question that this one began with. */
 export const OWN = "own";
+
+/** How many passages a new question shows. Without a judge, 12 instead of 6 held twice as many of the objections in a test. */
+export const usualLimit = (lookFor: string): number => lookFor === AGAINST ? 12 : 6;
 
 /** One way to ask: all that a question note says, in the form in which a person types it. */
 export interface Wording {
@@ -34,7 +41,9 @@ export interface Wording {
 }
 
 export const newWording = (words: Partial<Wording> = {}): Wording =>
-  ({ question: "", lookFor: "relevant", include: "", exclude: "", folder: "", tag: "", period: "", mode: "generic", instructions: "", limit: 6, threshold: 0.5, adjacent: 0, context: [], ...words });
+  ({ question: "", lookFor: "relevant", include: "", exclude: "", folder: "", tag: "", period: "", mode: "generic", instructions: "", limit: usualLimit(words.lookFor ?? "relevant"), threshold: 0.5, adjacent: 0, context: [], ...words });
+/** The same words, for other passages. A limit that the person set stays. */
+export const lookingFor = (lookFor: string, { lookFor: before, limit }: Wording): Partial<Wording> => ({ lookFor, ...(limit === usualLimit(before) ? { limit: usualLimit(lookFor) } : {}) });
 
 /** All that some program takes for the end of a line, or that no note can hold: the control signs without the tab, U+2028 and U+2029. */
 const BREAKS = /(?:[^\P{Cc}\t]|[\u2028\u2029])+/u, BREAKS_AND_SPACE = new RegExp(`\\s*${BREAKS.source}\\s*`, "gu");
@@ -47,6 +56,9 @@ const value = (text: string): string => { const line = oneLine(text); return asS
 
 export const isBlank = ({ question }: Wording): boolean => !oneLine(question);
 export const titleOf = ({ question }: Wording): string => oneLine(question);
+
+/** For the name of a note. A sentence ends with a full stop, and a name such as “It is so..md” looks like a mistake. */
+export const nameOf = ({ question, lookFor }: Pick<Wording, "question" | "lookFor">): string => lookFor === AGAINST ? question.replace(/[.\s]+$/, "") : question;
 
 /** What stands between the fences. */
 export function blockOf(wording: Wording): string {
@@ -79,3 +91,18 @@ export const sameWording = (a: Wording, b: Wording): boolean => isBlank(a) ? isB
 export const specOf = (wording: Wording): QuerySpec => parseQuery("", "", "", blockOf(wording));
 /** The same for all that looks at many wordings: one that cannot be read must not take the others with it. */
 export function readable(wording: Wording): QuerySpec | undefined { try { return specOf(wording); } catch { return undefined; } }
+
+/**
+ * What a tab keeps of a wording. Version 0.11.0 and older do not know the rules of `AGAINST` by name, and would ask Jev
+ * without any. As the own rules of a question they know them.
+ */
+export function kept(wording: Wording): Wording {
+  if (wording.lookFor !== AGAINST) return wording;
+  const { instructions, yes, no } = PRESETS[AGAINST];
+  return { ...wording, lookFor: OWN, mode: "generic", instructions, include: wording.include || yes, exclude: wording.exclude || no };
+}
+export function unkept(wording: Wording): Wording {
+  const { instructions, yes, no } = PRESETS[AGAINST];
+  if (wording.lookFor !== OWN || wording.mode !== "generic" || wording.instructions !== instructions) return wording;
+  return { ...wording, lookFor: AGAINST, instructions: "", include: wording.include === yes ? "" : wording.include, exclude: wording.exclude === no ? "" : wording.exclude };
+}

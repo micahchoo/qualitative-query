@@ -72,6 +72,8 @@ const isInclusion = (value: unknown): value is Inclusion => isObject(value) && t
 const isList = <T>(value: unknown, item: (entry: unknown) => entry is T): value is T[] => Array.isArray(value) && value.every(item);
 
 interface Comment { start: number; end: number; name: string; value: Stored & { key: string } }
+/** The comments as they stand in the note, to tell whether two texts have the same choices. */
+export const storedChoices = (text: string): string => comments(text).map(({ start, end }) => text.slice(start, end)).join("\n");
 /** The plugin's comments in a note. One quoted in a code block is the person's text. */
 function comments(text: string): Comment[] {
   const { spans } = fencedSpans(text);

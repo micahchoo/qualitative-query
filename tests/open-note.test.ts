@@ -75,3 +75,10 @@ it("takes changes out again around what was typed since", () => {
   expect(applied(after, takenBack(changes, before, after, after))).toBe(before);
   const now = after.replace("two", "two and more"); expect(applied(now, takenBack(changes, before, after, now))).toBe("one two and more three");
 });
+
+it("does not save a pane in Reading view that did not get the last letter yet", async () => {
+  const { app, file, views, type } = note("Words.\n", 2), reading = views[0], saved: string[] = [], save = reading.save.bind(reading);
+  reading.getMode = () => "preview"; reading.save = () => { saved.push(reading.words); return save(); };
+  type(1, " And more"); await insertInNote(app, file, mark);
+  expect(saved).toEqual(["Words. And more\n"]);
+});

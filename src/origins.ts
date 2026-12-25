@@ -1,9 +1,10 @@
 import type { EventRef, Vault } from "obsidian";
+import { record } from "./validation";
 
 /** What a tab keeps of an origin between two starts. `origin` is its number, and `open` is there only when the last look found the note public. */
-export interface OriginState { from: string; origin: string; open?: true }
-/** Why nobody can ever again tell what the note is: it went away, other text took its place, it comes from an earlier start of the plugin, or its name is lost. */
-export type Ended = "gone" | "replaced" | "earlier" | "nameless";
+export interface OriginState { from: string; origin: string; open?: true; /** For words out of several notes. `from` is empty then, so version 0.11.0, which knows one note only, sends nothing of them. */ parts?: OriginState[] }
+/** Why nobody can ever again tell what the note is: it went away, other text took its place, it comes from an earlier start of the plugin, its name is lost, or it was never known. */
+export type Ended = "gone" | "replaced" | "earlier" | "nameless" | "unseen";
 
 /**
  * The note whose question a try began with. All tries that began there share this one, also those in a closed tab, so
@@ -22,8 +23,8 @@ export class Origin {
   turn = 1; looked = 0;
   /** What stood in the note when it was first seen to be private, until it is public again. */
   secret?: readonly string[];
-  constructor(readonly id: string, public path: string) {}
-  state(): OriginState { return { from: this.path, origin: this.id, ...(this.open && !this.ended ? { open: true as const } : {}) }; }
+  constructor(readonly id: string, public path: string, /** The origins of words that come from several notes. Each is asked, and this one has no note of its own. */ readonly parts?: readonly Origin[]) {}
+  state(): OriginState { return this.parts ? { from: "", origin: this.id, parts: this.parts.map(part => part.state()) } : { from: this.path, origin: this.id, ...(this.open && !this.ended ? { open: true as const } : {}) }; }
 }
 
 /** The origins of all tries since the plugin started. */
@@ -37,11 +38,20 @@ export class Origins {
 
   /** Words are taken from this note now. */
   begin(path: string): Origin { return this.add(new Origin(this.newId(), path)); }
+  /** Words are taken from these notes now. Without them nobody knows where the words come from, and that stays so. */
+  beginAll(paths: readonly string[] | undefined): Origin {
+    if (!paths?.length) { const origin = new Origin(this.newId(), ""); origin.ended = "unseen"; return this.add(origin); }
+    return paths.length === 1 ? this.begin(paths[0]) : this.join(paths.map(path => this.begin(path)));
+  }
+  private join(parts: readonly Origin[], id = this.newId()): Origin { return this.add(new Origin(id, "", parts)); }
 
   /** The origin in what a tab kept, or undefined when its words came from no note. What cannot be read there must not open the words. */
   load(entry: Record<string, unknown>): Origin | undefined {
     if (!("from" in entry) && !("origin" in entry)) return undefined;
     const { from, origin: id } = entry, open = entry.open === true, known = typeof id === "string" ? this.all.get(id) : undefined;
+    const parts = Array.isArray(entry.parts) ? entry.parts.map(part => record(part) ? this.load(part) : undefined) : [];
+    if (known?.parts) return known;
+    if (!known && parts.length && parts.every(part => part !== undefined)) return this.join(parts, typeof id === "string" ? id : undefined);
     if (known) {
       // One of this session was watched all the time, and knows better than what was kept.
       if (!open && !known.id.startsWith(this.session)) this.end(known, "earlier");

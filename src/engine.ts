@@ -1,3 +1,4 @@
+import { isAgainst, repeats } from "./against";
 import type { Checks } from "./check";
 import { readContext, span, type ContextReader } from "./context";
 import { beforeMark, type Asker, type Kept, type PrivateNotes } from "./private-notes";
@@ -85,7 +86,7 @@ export class QueryEngine {
     const edited = jev ? corpus.filter(block => block.before && inScope(block) && !kept.has(block.id)) : [], { known, changed } = await this.judgedBefore(spec, edited, context, read);
     checkSignal(signal);
     const matched = new Set(retrieval.candidates.map(({ id }) => id)), shortlist = [...retrieval.candidates, ...edited.filter(({ id }) => changed.has(id) && !matched.has(id)).map(block => ({ ...block, lexicalScore: 0 }))];
-    const candidates = dedupeCandidates(shortlist, new Set([...placed, ...known]));
+    const found = dedupeCandidates(shortlist, new Set([...placed, ...known])), candidates = isAgainst(spec.criteria) ? found.filter(block => !repeats(spec.question, block)) : found;
     const facts = { searchable, shortlisted: shortlist.length, overlapRemoved: shortlist.length - candidates.length,
       windowLimit, truncated: retrieval.truncated ?? false, contextChars: context.length, threshold };
     const none = { checked: 0, skipped: 0, unjudged: 0, changed: 0, passed: 0, private: 0, privateNotes: 0, held: 0 };
@@ -95,7 +96,7 @@ export class QueryEngine {
     const ranked = [...candidates].sort((a, b) => localScore(b) - localScore(a) || a.id.localeCompare(b.id));
     const localMatch = (candidate: Candidate): Judgement => ({ candidate, score: localScore(candidate), contribution: "other", scores: {} });
     if (!jev) return { status: "ready", selection: "local", scope, corpus, candidates, stats: { ...facts, ...none }, ...within(ranked.map(localMatch)),
-      warning: [retrieval.warning, "Local matches. Add a Jev API key in settings to select and order passages by how well they answer your question."].filter(Boolean).join(" ") };
+      warning: [retrieval.warning, isAgainst(spec.criteria) ? "With a Jev API key in settings, Jev can judge them too." : "Local matches. Add a Jev API key in settings to select and order passages by how well they answer your question."].filter(Boolean).join(" ") };
 
     // From here on, a passage is its text: a text that stands in two notes is one passage to Jev, with one score.
     const open = candidates.filter(({ id }) => !kept.has(id)), own = candidates.filter(({ id }) => kept.has(id)), marked = own.filter(({ id }) => kept.get(id)!.marked);

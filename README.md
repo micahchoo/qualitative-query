@@ -11,14 +11,13 @@ Qualitative Query finds answers in your existing notes. It shows original passag
 
 ## See it work
 
-Ask a question, read matching passages, then save a note that connects their sources.
-These screenshots show an earlier version. “Build a query” is now “Ask your vault”; “Bake note” is now “Save passages”.
+Ask a question, read matching passages, then save a note that connects their sources. These screenshots show an earlier version. “Build a query” is now “Ask your vault”; “Bake note” is now “Save passages”.
 
-![Ask a question and choose what to look for.](docs/img/query-builder.png)
+![Ask a question and choose what to look for.](https://raw.githubusercontent.com/micahchoo/qualitative-query/0.11.0/docs/img/query-builder.png)
 
-![Read original passages matching “What is artistry?”.](docs/img/passages.png)
+![Read original passages matching “What is artistry?”.](https://raw.githubusercontent.com/micahchoo/qualitative-query/0.11.0/docs/img/passages.png)
 
-![Saved passages and their source connections in Obsidian’s local graph.](docs/img/connections.png)
+![Saved passages and their source connections in Obsidian’s local graph.](https://raw.githubusercontent.com/micahchoo/qualitative-query/0.11.0/docs/img/connections.png)
 
 ## Start with a question
 
@@ -30,42 +29,31 @@ These screenshots show an earlier version. “Build a query” is now “Ask you
 
 For example: **What is artistry?** with **Relevant passages**, or **How does solitude differ from loneliness?** with **Distinctions**.
 
-Without a key, results are labelled **Local match**. Without the embedding download, keyword retrieval still works.
-
-The builder saves a Markdown note in `Queries`. You can also write a query directly:
-
-````markdown
-```qualitative-query
-question: How does solitude differ from loneliness?
-mode: generic
-instructions: Select passages that explain the distinction.
-true: It contrasts solitude with loneliness or demonstrates the difference.
-false: It only mentions either topic.
-limit: 6
-threshold: 0.5
-adjacent: 0
-```
-````
+Without a key, results are labelled **Local match**. Without the search model, keyword search still works. The question is a Markdown note in `Queries`. You can also [write one by hand](https://github.com/micahchoo/qualitative-query/blob/main/docs/guide.md#edit-the-markdown).
 
 ## Try the words first
 
-You seldom know the right words at the first try. Run **Qualitative Query: Try a question** and type: the passages come while you type, in a tab of their own.
+Run **Qualitative Query: Try a question** and type. The passages come while you type, in a tab of their own.
 
-- Press **Enter** to keep a wording and try the next. The tab shows how many passages each wording finds, marks those that only this one finds, and lists those that it does not find.
+- Press **Enter** to keep a wording and try the next. The tab marks the passages that only one wording finds.
 - No note is made or changed until you select **Save question**, and nothing goes to Jev unless you press **Check**.
-- A saved question has a button **Try other words**. It opens the same tab with that question, and does not change its note.
+- **Try other words** below a saved question opens the same tab with that question.
 
-See [the guide](docs/guide.md#try-a-question-before-you-save-it).
+See [the guide](https://github.com/micahchoo/qualitative-query/blob/main/docs/guide.md#try-a-question-before-you-save-it).
+
+## Find what argues against your answer
+
+The passages that you collect often agree with what you think already. Select **Find what argues against your answer** below a question, and write in one sentence the answer that you expect. You can also select a sentence in a note and run **Find what argues against a sentence**.
+
+- The tab shows the passages that are near your sentence, and says why each was found. Local search cannot tell an objection from a passage that agrees with you, so nothing is called an objection yet.
+- Read them, and select **It argues against** or **It does not**. With a Jev key, you can press **Check**, and then Jev gives each passage a score for this.
+- Each label says who said it: you or Jev. The tab also says how many passages nobody looked at. It never says that nothing argues against you.
+
+See [the guide](https://github.com/micahchoo/qualitative-query/blob/main/docs/guide.md#find-what-argues-against-your-answer).
 
 ## Put two questions side by side
 
-Two questions about the same notes share some passages and part at others. Select **Put beside another question** below a question, and choose the second one.
-
-- The tab lists what both show, what only the first shows, and what only the second shows. If a passage is missing in one question, a line says why.
-- You can take a passage out of one of the questions, and save the passages that both show as one note.
-- Nothing goes to Jev. The scores of two questions are not the same measure, so the tab shows places, not scores.
-
-See [the guide](docs/guide.md#put-two-questions-side-by-side).
+Select **Put beside another question** below a question, and choose the second one. The tab lists what both show, what only one shows, and why a passage is missing in the other. You can save the passages that both show as one note. Nothing goes to Jev. See [the guide](https://github.com/micahchoo/qualitative-query/blob/main/docs/guide.md#put-two-questions-side-by-side).
 
 ## Decide what Jev may read
 
@@ -80,9 +68,7 @@ While Jev is checking, **Stop** ends the check. Requests already on their way to
 
 ## See what is new since you read
 
-Press **Mark as read** above the passages when you have read them. When you open the question again, it says what came, changed or went since then, and labels the passages that you did not read.
-
-Only this press makes a mark. To open a question marks nothing. The marks stay on this device, so your phone has its own. They hold numbers, not your words. See [the guide](docs/guide.md#see-what-is-new-since-you-read).
+Press **Mark as read** above the passages when you have read them. Later, the question says what came, changed or went since then. The marks stay on this device, as numbers. See [the guide](https://github.com/micahchoo/qualitative-query/blob/main/docs/guide.md#see-what-is-new-since-you-read).
 
 ## Ask within a folder, a tag or a period
 
@@ -94,31 +80,23 @@ tag: #budget
 period: 2025-03 to 2025-05
 ```
 
-The question says how many notes and passages remain, and offers only these to Jev. **Search the whole vault** widens it with one press, and changes nothing in your note.
-A period uses a date in the properties or in the name of a note, never the time of the file. A property `date` decides, also when it cannot be read. The question lists the notes without a date, and those whose date it cannot read. See [the guide](docs/guide.md#ask-within-a-folder-a-tag-or-a-period).
+The question says how many notes and passages remain, and offers only these to Jev. **Search the whole vault** widens it with one press, and changes nothing in your note. A period uses a date in the properties or in the name of a note, never the time of the file. See [the guide](https://github.com/micahchoo/qualitative-query/blob/main/docs/guide.md#ask-within-a-folder-a-tag-or-a-period).
 
 ## Keep a note private
 
-Write `#private` in a note, and that note never goes to Jev. Local search still finds it, marked **Private · local match**.
-The word `private` in the properties does the same, and so does a folder with “private” in its name. A Dataview field in the text, such as `private:: true`, does not.
-Below each result, **Keep note private** writes the tag for you.
+Write `#private` in a note, and that note never goes to Jev. Local search still finds it, marked **Private · local match**. The word `private` in the properties does the same, and so does a folder with “private” in its name. A Dataview field in the text, such as `private:: true`, does not. Below each result, **Keep note private** writes the tag for you.
 
-As a help, passages of other notes are held back when they link to a private note, or repeat 8 of its words in a row. Shorter copies and other words are not recognized. See [the guide](docs/guide.md#keep-a-note-private).
+As a help, passages of other notes are held back when they link to a private note, or repeat 8 of its words in a row. Shorter copies and other words are not recognized. See [the guide](https://github.com/micahchoo/qualitative-query/blob/main/docs/guide.md#keep-a-note-private).
 
 ## Connect the passages
 
-**Remove** takes a passage out of the selection. The arrows move a passage up or down.
-A removed passage goes to the **Removed** list, where **Put back** returns it. The question remembers both choices.
+**Remove** takes a passage out of the selection, and the arrows move it. The question remembers both. **Put back** returns a removed passage.
 
-Select **Save passages** to save what is shown, in the order shown. The plugin creates a new note in `Baked queries`.
+Select **Save passages** to save what is shown, in the order shown, as a new note in `Baked queries`. This adds missing block IDs to the source notes. Open the Backlinks pane of a source note to return to the saved selection.
 
-Saving passages adds missing block IDs to source notes and waits for Obsidian to index them.
-It preserves existing IDs and never overwrites an earlier selection.
-Open a source note's Backlinks pane to return to the saved selection.
+Later, open the saved note and run **See what would change in this saved selection**. Select the changes that you want, then **Write**. Your own words in the note stay. See [the guide](https://github.com/micahchoo/qualitative-query/blob/main/docs/guide.md#refresh-a-saved-selection).
 
-Later, open the saved note and run **See what would change in this saved selection**. You see which passages come, go, moved or were reworded. Select the changes that you want, then **Write**. Your own words in the note stay. See [the guide](docs/guide.md#refresh-a-saved-selection).
-
-The score is a selection aid, not proof of relevance. Read the passages before you save them, and remove the ones that do not help.
+The score is a selection aid, not proof. Read the passages before you save them.
 
 ## Settings
 
@@ -138,34 +116,21 @@ Saved questions, saved selections, and the vault configuration folder are exclud
 
 ## Privacy, accounts, and costs
 
-Jev scoring requires a [TypeSafe account and API key](https://console.typesafe.ai/login). API use may incur charges under your plan.
-When you press **Check … passages** in a question, and at no other time, the plugin sends the question and its rules, candidate passages with headings, and explicitly selected context notes to `api.typesafe.ai`. Notes that you marked as private are in no request.
-One press sends each passage once. If Jev is busy, a request goes again, at most 2 more times. When a connection drops, the network can repeat a request by itself; the plugin cannot see that or count it.
-See [TypeSafe's privacy policy](https://typesafe.ai/legal/privacy-policy) for service-side data handling.
+Jev scoring requires a [TypeSafe account and API key](https://console.typesafe.ai/login). API use may incur charges under your plan. When you press **Check … passages** in a question, and at no other time, the plugin sends the question and its rules, candidate passages with headings, and explicitly selected context notes to `api.typesafe.ai`. Notes that you marked as private are in no request. One press sends each passage once. If Jev is busy, a request goes again, at most 2 more times. When a connection drops, the network can repeat a request by itself; the plugin cannot see that or count it. See [TypeSafe's privacy policy](https://typesafe.ai/legal/privacy-policy) for service-side data handling.
 
-Embeddings run locally. The explicit model download contacts Hugging Face and sends no vault text or Jev key.
-The worker code ships inside the plugin; no executable code is downloaded.
-To search across your vault, the plugin lists its files and reads Markdown notes outside your excluded folders. With a Jev key it also reads the notes in excluded folders, only to find which are private, and what other notes repeat of them. It does not search or send those.
-The plugin adds no telemetry. Its runtime reads vault files. It stores scores in Obsidian's local IndexedDB storage on this device. That storage holds hashes, numbers, and the name and address of the model, not your text. What you mark as read is stored there too, as numbers and dates. **Forget all** in the settings deletes the marks.
+Embeddings run locally. The explicit model download contacts Hugging Face and sends no vault text or Jev key. The worker code ships inside the plugin; no executable code is downloaded. To search across your vault, the plugin lists its files and reads Markdown notes outside your excluded folders. With a Jev key it also reads the notes in excluded folders, only to find which are private, and what other notes repeat of them. It does not search or send those. The plugin adds no telemetry. Its runtime reads vault files. It stores scores in Obsidian's local IndexedDB storage on this device. That storage holds hashes, numbers, and the name and address of the model, not your text. What you mark as read is stored there too, as numbers and dates. **Forget all** in the settings deletes the marks.
 
 ## Installation and compatibility
 
 Requires **Obsidian 1.11.4 or newer**. It is listed in Obsidian's community plugin directory.
 
-In Obsidian, open **Settings → Community plugins → Browse**, search for **Qualitative Query**, then install and enable it.
-For manual installation, download `main.js`, `manifest.json`, and `styles.css` from a [release](https://github.com/micahchoo/qualitative-query/releases).
-Place them in `<vault-config>/plugins/qualitative-query/`, then reload Obsidian and enable the plugin.
-The configuration folder is usually `.obsidian`. For offline setup, a local `npm run release:package` build includes the embedding model in its ZIP. Published releases contain the three plugin install files.
+In Obsidian, open **Settings → Community plugins → Browse**, search for **Qualitative Query**, then install and enable it. For manual installation, download `main.js`, `manifest.json`, and `styles.css` from a [release](https://github.com/micahchoo/qualitative-query/releases). Place them in `<vault-config>/plugins/qualitative-query/`, then reload Obsidian and enable the plugin. The configuration folder is usually `.obsidian`. For offline setup, a local `npm run release:package` build includes the embedding model in its ZIP. Published releases contain the three plugin install files.
 
 Desktop testing covers the main question and passage-saving flows. Reading, removing, and moving passages, and deciding what to send, are tested in phone emulation. They are not tested on a phone.
 
 ## More
 
-- [User guide](docs/guide.md): explicit context, ordering, cache behavior, and troubleshooting.
-- [Review pipeline](docs/PIPELINE.md): assess selections and check their source connections.
-- [Passages per request](docs/BATCHING.md): how batching works, what it saves, and how to measure it.
-- [Testing status](docs/TESTING.md): completed checks and remaining manual checks.
-- [Deployment](docs/DEPLOY.md): build, release, and community-directory submission.
+[User guide](https://github.com/micahchoo/qualitative-query/blob/main/docs/guide.md) · [Release notes](https://github.com/micahchoo/qualitative-query/blob/main/docs/RELEASE-NOTES.md) · [Testing status](https://github.com/micahchoo/qualitative-query/blob/main/docs/TESTING.md) · [Review pipeline](https://github.com/micahchoo/qualitative-query/blob/main/docs/PIPELINE.md) · [Passages per request](https://github.com/micahchoo/qualitative-query/blob/main/docs/BATCHING.md) · [Deployment](https://github.com/micahchoo/qualitative-query/blob/main/docs/DEPLOY.md)
 
 ## Development and licence
 
@@ -177,5 +142,4 @@ npm run release:verify
 
 Node.js 22 and Python 3 are required for release packaging. Tests use mocked Jev transport; no API key is required.
 
-Code is [MIT](LICENSE). Model and tokenizer notices are in [NOTICE](NOTICE).
-Your vault content retains its own rights and is not included in plugin releases.
+Code is [MIT](LICENSE). Model and tokenizer notices are in [NOTICE](NOTICE). Your vault content retains its own rights and is not included in plugin releases.

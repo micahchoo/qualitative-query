@@ -1,3 +1,24 @@
+# 0.12.0
+
+**Find what argues against your answer.** You have a question, and you think that you know the answer. Below the question, select **Find what argues against your answer**, and write that answer in one sentence. The tab **Try a question** shows the passages in your notes that are near the sentence. You read them, and say which argue against it.
+
+You can also select a sentence in a note, and run the command **Find what argues against a sentence** or use the menu of the editor.
+
+- **No passage is called an objection until somebody says so.** Local search finds what is near your sentence, and that can agree with you. Each passage says why it was found, and “Nobody judged this”. Then **It argues against** and **It does not** are for you.
+- **With a Jev key, Jev can judge them too.** As always, you first see how much would go, and nothing goes until you press **Check**. A label says who said it, you or Jev, and how sure Jev is.
+- **The tab says what nobody looked at.** A line gives the number of passages that were near the sentence, and of those that were not. It never says that nothing argues against you.
+- **Show 12 more** shows the next passages. **Only in this try** marks those that your question did not show.
+- **Save passages** saves only what you or Jev called an objection, and the new note says how many came from whom.
+- A sentence that you select does not go to Jev when it comes from a private note, also when a public note, a question or a saved selection shows it. If the plugin cannot see from which note the words come, it sends nothing and says so. It does not know where words come from that you type or paste.
+
+**Fixed: a choice could be lost while you typed.** If you selected **Remove**, or moved a passage, while you typed in the same note in another pane, the editor could write over the choice. Now the plugin makes the choice again if your editor saved its older words over it. If a sync, another device or **Undo** took the choice back, it stays away.
+
+**Fixed: a letter could go while the plugin wrote in an open note.** If you typed at the moment when the plugin wrote in the same note, a pane that did not have your last letter yet could be saved too, and the letter went. Now all panes have the same words before they are saved.
+
+**Fixed:** in the tab **Try a question**, the line about passages of your other tries moved away under the pointer when a sync brought a passage. Now a button, a link or a line that you point at stays where it is, if the page has room to scroll.
+
+Saved questions, choices, marks, settings, tabs and scores from versions 0.4.0 to 0.11.0 still load. Version 0.11.0 opens what 0.12.0 writes: there, such a sentence is a question with its own rules, and the labels say “Local match” or “Jev score”. Touch is tested in phone emulation, not on a phone.
+
 # 0.11.0
 
 **Put two questions side by side.** You have two questions about the same notes, and you want to see what they share and where they part. Open one of them and select **Put beside another question** below its passages. Then choose the other one. The command **Put two questions side by side** does the same. A question can be in a note, or in the tab **Try a question**.

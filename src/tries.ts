@@ -1,6 +1,6 @@
 import { choicesFor } from "./manual-selection";
 import type { Origin, Origins, OriginState } from "./origins";
-import { isBlank, newWording, noteOf, readable, sameWording, type Wording } from "./wording";
+import { AGAINST, isBlank, kept, newWording, noteOf, readable, sameWording, unkept, type Wording } from "./wording";
 import { record } from "./validation";
 
 /**
@@ -73,6 +73,15 @@ export class Tries {
     return true;
   }
 
+  /** Go on with a sentence that the person holds for true, in the same place. What this try finds stays beside it. False when there is no place. */
+  against(): boolean {
+    const { now } = this;
+    if (this.full) return false;
+    this.list = [...this.list, this.make(sentenceFor(now.wording), now.from)];
+    this.index = this.list.length - 1;
+    return true;
+  }
+
   /** Put another try in the fields. The one that was there stays, unless it stands at the end and says nothing of its own. */
   go(id: number): boolean {
     const to = this.list.findIndex(other => other.id === id), { now } = this;
@@ -123,7 +132,7 @@ export class Tries {
     return true;
   }
 
-  state(): TriesState { return { tries: this.list.map(({ wording, from }) => ({ wording, ...from?.state() })), at: this.index, choices: this.choices, notes: this.made, seen: Object.fromEntries([...this.seen].filter(([path]) => this.made.includes(path))) }; }
+  state(): TriesState { return { tries: this.list.map(({ wording, from }) => ({ wording: kept(wording), ...from?.state() })), at: this.index, choices: this.choices, notes: this.made, seen: Object.fromEntries([...this.seen].filter(([path]) => this.made.includes(path))) }; }
   /** False when this holds no tries, and then nothing changes. */
   load(state: unknown, origins: Origins): boolean {
     if (!record(state) || !Array.isArray(state.tries)) return false;
@@ -139,6 +148,10 @@ export class Tries {
   }
 }
 
+/** Empty words that look for what argues against them, where `wording` looks. Its context stays behind: it was chosen for other words, and Jev would read it. */
+const sentenceFor = ({ folder, tag, period }: Wording): Wording => newWording({ lookFor: AGAINST, folder, tag, period });
+/** A question, and beside it an empty place for the answer that the person expects. */
+export const againstStateOf = (wording: Wording, choices: string, from: Origin): TriesState => ({ tries: [wording, sentenceFor(wording)].map(wording => ({ wording, ...from.state() })), at: 1, choices });
 export const stateOf = (wording: Wording, choices = "", from?: Origin): TriesState => ({ tries: [{ wording, ...from?.state() }], at: 0, choices });
 
 /** The same state after a note got another name. Words that were closed can be opened again, and must still know which notes they made. Their origins know it by themselves. */
@@ -156,6 +169,6 @@ function canRead(choices: string): boolean { try { choicesFor(choices, { questio
 function readWording(value: unknown): Wording | undefined {
   if (!record(value) || typeof value.question !== "string") return undefined;
   const text = (name: string) => typeof value[name] === "string" ? value[name] : "", number = (name: string, from: number, to: number, whole = true) => { const number = value[name]; return typeof number === "number" && number >= from && number <= to && (!whole || Number.isInteger(number)) ? number : undefined; };
-  return { question: value.question, lookFor: text("lookFor") || "relevant", include: text("include"), exclude: text("exclude"), folder: text("folder"), tag: text("tag"), period: text("period"), mode: value.mode === "default" ? "default" : "generic",
-    instructions: text("instructions"), limit: number("limit", 1, 100), threshold: number("threshold", 0, 1, false), adjacent: number("adjacent", 0, 5), context: Array.isArray(value.context) ? value.context.filter((path): path is string => typeof path === "string") : [] };
+  return unkept({ question: value.question, lookFor: text("lookFor") || "relevant", include: text("include"), exclude: text("exclude"), folder: text("folder"), tag: text("tag"), period: text("period"), mode: value.mode === "default" ? "default" : "generic",
+    instructions: text("instructions"), limit: number("limit", 1, 100), threshold: number("threshold", 0, 1, false), adjacent: number("adjacent", 0, 5), context: Array.isArray(value.context) ? value.context.filter((path): path is string => typeof path === "string") : [] });
 }

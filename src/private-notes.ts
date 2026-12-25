@@ -252,6 +252,7 @@ export class PrivateNotes {
 
   /** Why the words that came from this note may not go. When nobody can tell whether it is private, they stay. */
   async origin(origin: Origin): Promise<string | undefined> {
+    if (origin.parts) { for (const part of origin.parts) { const why = await this.origin(part); if (why) return why; } return undefined; }
     for (;;) {
       const texts = new Map<string, string[]>(), look = await this.lookAt(origin, texts);
       if (look.turn === origin.turn) return this.cameFrom(look, texts);
@@ -268,6 +269,7 @@ export class PrivateNotes {
   }
   private cameFrom({ origin, turn, path, vanished }: OriginLook, texts: Map<string, string[]>, mark?: string): string | undefined {
     const began = `it began with the question in ${path}`;
+    if (origin.ended === "unseen") return "its words were selected in a place that does not show from which note they come, and that note can be private";
     if (origin.ended === "nameless") return "it began with the question in another note, and this tab does not know any more in which one";
     if (vanished || !(this.app.vault.getAbstractFileByPath(path) instanceof TFile)) return `${began}, and that note is not there now, so nobody can tell whether it is private`;
     const why = this.closedNow(path, texts, mark);
@@ -292,7 +294,7 @@ export class PrivateNotes {
     const texts = new Map<string, string[]>();
     for (const [path, role] of notes) try { await this.gather(path, texts); } catch { return { why: `${role}, ${path}, could not be read, and it can be private`, marked: true }; }
     let began = new Map<string, string[]>();
-    const origins = tried.flatMap(({ from }) => from === undefined ? [] : [from]);
+    const origins = tried.flatMap(({ from }) => from === undefined ? [] : from.parts ?? [from]);
     let looks: OriginLook[];
     do {
       const read = new Map<string, string[]>();

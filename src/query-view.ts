@@ -1,4 +1,5 @@
 import { MarkdownRenderChild, Notice, TFile, type App } from "obsidian";
+import { findings, isAgainst } from "./against";
 import { Answers, type Asked } from "./answers";
 import { editChoices, inclusionFor, moveEdit, questionKey, readChoices, refKey, updateChoices, type ChoiceEdit, type Choices, type Review } from "./manual-selection";
 import { offerNote, openInFront, watchTyping } from "./open-note";
@@ -49,7 +50,7 @@ export interface QueryViewHost {
   views: Set<QueryView>;
   autoViews: Map<string, QueryView>;
   /** Open these words, these rules and this place to try others. `text` is the note, with the choices about its passages. */
-  tryWords(spec: QuerySpec, text: string, /** That note. */ from: string): void;
+  tryWords(spec: QuerySpec, text: string, /** That note. */ from: string, /** For a sentence that the person holds for true, beside the question. */ against?: boolean): void;
   /** Put the question in this block of a note beside another one. */
   besideOther(path: string, block: string | undefined): Promise<void>;
   /** Change only the choices kept in a query note. Other views of that note pick them up; no question runs again. */
@@ -66,6 +67,8 @@ export interface Draft {
   /** The note whose question these words began with. While it is private, they are too. */
   readonly from?: Origin;
   startEmpty(): void;
+  /** Go on with a sentence that the person holds for true. */
+  against(): void;
   /** Put these words beside another question. */
   beside(): void;
   write(update: (text: string) => string): void;
@@ -182,6 +185,9 @@ export class QueryView extends MarkdownRenderChild {
 
   /** The passages on the screen, when they answer the words that are typed now. */
   get answer(): readonly ShownPassage[] | undefined { return this.painted && this.older() === undefined ? this.painted.shown : undefined; }
+
+  /** More passages match than the limit of the question lets on the screen. */
+  get more(): boolean { return this.answer !== undefined && Boolean(this.painted!.base.beyondLimit?.length); }
 
   /** What another wording finds now. It draws nothing. */
   async answerTo(other: Asked, signal: AbortSignal): Promise<ShownPassage[]> { return (await this.answers.to(other, signal)).shown; }
@@ -535,17 +541,22 @@ export class QueryView extends MarkdownRenderChild {
       // Including a passage is the later decision, so an earlier removal of the same words must not hide it.
       const clears = review.removed.filter(({ refs, state }) => refs.some(ref => entry.fingerprint.startsWith(ref.fingerprint) && (ref.path === entry.path || state === "lapsed"))).flatMap(({ refs }) => refs);
       return { kind: "include", entry, clears };
-    }, (_before, { shown }) => `Included. ${count(shown.length)} in the selection.`),
+    }, (_before, { spec, shown }) => isAgainst(spec.criteria) ? "Noted: you say that it argues against your sentence." : `Included. ${count(shown.length)} in the selection.`),
     undoInclusion: judgement => this.act("", async () => ({ kind: "undo-include", entry: await inclusionFor(judgement) }), (_before, { shown }) => `Inclusion undone. ${count(shown.length)} left.`),
     forgetInclusion: ({ entry }) => this.act("", () => ({ kind: "undo-include", entry }), () => "Inclusion removed."),
     save: () => { void this.save(); },
     compareSaved: saved => this.plugin.openRefresh(saved),
-    tryWords: () => { const { current } = this; if (current) void this.savedText().then(text => this.plugin.tryWords(current.spec, text, this.path)).catch((error: unknown) => { new Notice(error instanceof Error ? error.message : String(error)); }); },
+    tryWords: () => this.tryOther(false),
+    against: () => { if (this.draft) this.draft.against(); else this.tryOther(true); },
     startEmpty: () => this.draft?.startEmpty(),
     beside: () => { if (this.draft) this.draft.beside(); else void this.chosen().then(() => this.plugin.besideOther(this.path, this.blockSource)).catch((error: unknown) => { new Notice(error instanceof Error ? error.message : String(error)); }); },
     retry: () => { void this.refresh(); },
   };
 
+  private tryOther(against: boolean): void {
+    const { current } = this;
+    if (current) void this.savedText().then(text => this.plugin.tryWords(current.spec, text, this.path, against)).catch((error: unknown) => { new Notice(error instanceof Error ? error.message : String(error)); });
+  }
   /** The note with every choice that was asked for. */
   private async savedText(): Promise<string> { await this.chosen(); return this.plugin.app.vault.read(this.queryFile()); }
 
@@ -554,18 +565,26 @@ export class QueryView extends MarkdownRenderChild {
     return ref ? refKey(ref) : "";
   }
 
-  private passages({ review, shown }: Current): string {
-    return shown.map(({ judgement }) => refKey(review.refs.get(judgement.candidate.id)!)).join("\n");
+  /** What a save writes. Of a sentence and what is near it, only what somebody called an objection. */
+  private toSave({ spec, base, shown }: Current): readonly ShownPassage[] { return isAgainst(spec.criteria) ? findings(shown, base.selection) : shown; }
+
+  private passages(current: Current): string {
+    const { review } = current;
+    return this.toSave(current).map(({ judgement }) => refKey(review.refs.get(judgement.candidate.id)!)).join("\n");
   }
 
   private async save(): Promise<void> {
     // Every action asked for before the save is part of it.
     await this.turn;
     const { current, panel } = this;
-    if (!current?.shown.length || !panel || !this.state.beginSave()) return;
+    if (!current?.shown.length || !panel) return;
+    const chosen = this.toSave(current), against = isAgainst(current.spec.criteria), yours = chosen.filter(({ judgement }) => judgement.manuallyIncluded).length, others = chosen.length - yours;
+    if (!chosen.length) { panel.saving(false, "Nothing was saved, because nobody said yet that one of these passages argues against your sentence. Select “It argues against” at those that do."); return; }
+    if (!this.state.beginSave()) return;
     const passages = this.statusFor = this.passages(current);
     const save = this.retry?.passages === passages ? this.retry.save : () => bakeNote(this.plugin.app,
-      { ...current.review.result, judgements: current.shown.map(({ judgement }) => judgement) }, current.spec, this.path, {
+      { ...current.review.result, judgements: chosen.map(({ judgement }) => judgement) }, current.spec, this.path, {
+        about: against ? ["The title is a sentence, and you looked for what argues against it.", yours && `You said that ${yours === 1 ? "one passage does" : `${yours} of these passages do`}.`, others && `Jev, and not you, said it of ${others === 1 ? "one passage" : `${others} passages`}, so read ${others === 1 ? "that one" : "those"} before you rely on ${others === 1 ? "it" : "them"}.`, "Your notes can hold more against it than this."].filter(Boolean).join(" ") : undefined,
         signal: this.closing.signal, wide: this.wide && this.where !== undefined,
         onWait: (pending, ms) => panel.saving(true, `Waiting for ${pending} source links · timeout in ${Math.ceil(ms / 1000)}s.`),
       });
@@ -585,7 +604,7 @@ export class QueryView extends MarkdownRenderChild {
       if (this.state.endSave()) void this.refresh();
     }
     const { unjudged = 0, skipped = 0, changed = 0 } = current.base.stats ?? {}, missed = unjudged + skipped - changed;
-    panel.saving(false, ["Saved.", missed && `The note says that ${missed} matches were not judged by Jev.`, current.shown.some(({ judgement }) => judgement.changed) && "The note marks what changed since Jev read it.", current.shown.some(({ judgement }) => judgement.kept) && "The note marks the passages that do not go to Jev."].filter(Boolean).join(" "));
+    panel.saving(false, ["Saved.", against && `${count(chosen.length)} of ${current.shown.length}: those that argue against your sentence.`, missed && `The note says that ${missed} matches were not judged by Jev.`, chosen.some(({ judgement }) => judgement.changed) && "The note marks what changed since Jev read it.", chosen.some(({ judgement }) => judgement.kept) && "The note marks the passages that do not go to Jev."].filter(Boolean).join(" "));
     const typed = typing.typed(), open = () => openInFront(this.plugin.app, file);
     typing.stop();
     // Reading view takes no letters. If the note came to the front under a person who types, theirs would go nowhere.

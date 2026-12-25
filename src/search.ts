@@ -26,6 +26,13 @@ function collectHashes(value: string): Uint32Array {
   return Uint32Array.from(result);
 }
 
+/** The words of `question` that the search also finds in `text`, as they are written in the question. */
+export function sharedWords(question: string, text: string): string[] {
+  const there = new Set(collectHashes(text)), found = new Map<number, string>();
+  for (const word of question.match(/[\p{L}\p{N}]+/gu) ?? []) { const [id] = collectHashes(word); if (id !== undefined && there.has(id) && !found.has(id)) found.set(id, word); }
+  return [...found.values()];
+}
+
 function queryHashes(value: string): Uint32Array { return collectHashes(value); }
 
 /** Two passages are copies of one another when their text agrees up to whitespace. */

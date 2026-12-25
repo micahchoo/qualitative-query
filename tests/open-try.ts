@@ -30,6 +30,6 @@ export async function openTry(notes: Record<string, string>, options: Parameters
     rule: (name: string, text: string) => { const field = q(`.setting-item[data-name="${name}"]`)!.querySelector<HTMLTextAreaElement>("textarea")!; field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); },
     act: (action: string, at = 0) => { const node = Array.from(el().querySelectorAll<HTMLElement>(`[data-qq-action="${action}"]`)).filter(seen)[at]; if (node && !node.closest("[inert]")) node.click(); return node !== undefined; },
     say: (text: string) => { const node = Array.from(el().querySelectorAll<HTMLElement>("button")).find(node => node.textContent === text && seen(node)); node?.click(); return node !== undefined; },
-    answered: async (ms = 2500) => { for (const end = Date.now() + ms; Date.now() < end;) { await wait(10); if (/^\d|^This question|^Type a/.test(q(".qq-try-status")!.textContent!)) { await settle(); return; } } throw new Error(`no answer: ${q(".qq-try-status")!.textContent}`); },
+    answered: async (ms = 2500) => { for (const end = Date.now() + ms; Date.now() < end;) { await wait(10); if (/^\d|^This question|^Type a|^Write one/.test(q(".qq-try-status")!.textContent!)) { await settle(); return; } } throw new Error(`no answer: ${q(".qq-try-status")!.textContent}`); },
   };
 }

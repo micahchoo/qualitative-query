@@ -1,6 +1,6 @@
 import { Setting } from "obsidian";
 import type { Scopes } from "./scope";
-import { OWN, PRESETS, readable, type Wording } from "./wording";
+import { AGAINST, lookingFor, OWN, PRESETS, readable, type Wording } from "./wording";
 
 type Field = "include" | "exclude" | "folder" | "tag" | "period";
 
@@ -13,13 +13,13 @@ export class WordingFields {
   private readonly refine: HTMLDetailsElement;
   private readonly place: HTMLDetailsElement;
 
-  constructor(el: HTMLElement, private readonly scopes: Pick<Scopes, "look">, private readonly wording: () => Wording, private readonly change: (change: Partial<Wording>) => void) {
+  constructor(el: HTMLElement, private readonly scopes: Pick<Scopes, "look">, private readonly wording: () => Wording, private readonly change: (change: Partial<Wording>) => void, /** Whether the words can be a sentence that a passage argues against. */ against = false) {
     let look: HTMLSelectElement | undefined;
     new Setting(el).setName("Look for").addDropdown(({ selectEl }) => {
       look = selectEl;
       selectEl.setAttribute("aria-label", "Look for");
-      for (const [id, { name }] of Object.entries(PRESETS)) selectEl.createEl("option", { text: name, attr: { value: id } });
-      selectEl.addEventListener("change", () => { change({ lookFor: selectEl.value }); this.describe(); });
+      for (const [id, { name }] of Object.entries(PRESETS)) if (against || id !== AGAINST) selectEl.createEl("option", { text: name, attr: { value: id } });
+      selectEl.addEventListener("change", () => { change(lookingFor(selectEl.value, wording())); this.describe(); });
     });
     this.look = look!;
     this.defaults = el.createEl("p");

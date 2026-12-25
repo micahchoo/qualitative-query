@@ -1,4 +1,5 @@
 import { TFile } from "obsidian";
+import { findings, isAgainst } from "./against";
 import { unreadNote, whyAbsent, type Absence, type Extent } from "./absence";
 import { Answers, type Answer, type AnswerHost } from "./answers";
 import { anchored, embedOf, idOf, markFor } from "./bake";
@@ -82,13 +83,17 @@ class Look {
   }
   private file(path: string): TFile | undefined { const file = this.host.app.vault.getAbstractFileByPath(path); return file instanceof TFile ? file : undefined; }
 
+  /** Passages near the sentence of the question, of which nobody says that they argue against it. */
+  private unsaid: ReadonlySet<string> = new Set();
+
   async compare(): Promise<Comparison> {
     const { app, texts, index } = this.host;
     if (this.file(this.saved.path) !== this.saved) throw new Error("The saved note is not there now.");
     const text = (await texts.read(this.saved)).at(-1)!, note = readSaved(text), record = note.record, notes: string[] = [], rows: Row[] = [];
     await index.whenReady();
-    const answer = await this.answer(note, record, notes);
-    const shown = new Map(answer?.shown.map(({ judgement }) => [judgement.candidate.id, judgement])), used = new Set<string>();
+    const answer = await this.answer(note, record, notes), found = !answer ? [] : isAgainst(answer.spec.criteria) ? findings(answer.shown, answer.base.selection) : answer.shown;
+    this.unsaid = new Set(answer?.shown.filter(passage => !found.includes(passage)).map(({ judgement }) => judgement.candidate.id));
+    const shown = new Map(found.map(({ judgement }) => [judgement.candidate.id, judgement])), used = new Set<string>();
     notes.push(...unreadNote(index));
     if (answer?.base.warning) notes.push(answer.base.warning);
     const known = new Map<string, Set<string>>();
@@ -117,8 +122,8 @@ class Look {
     const inNote = new Map<string, number>(), had = new Map<string, number>();
     for (const { id } of note.slots) inNote.set(id, (inNote.get(id) ?? 0) + 1);
     for (const [id] of new Set(record?.passages)) had.set(id, (had.get(id) ?? 0) + 1);
-    const mixed = answer?.shown.some(({ judgement }) => !judgement.unjudged && !judgement.kept) && answer.base.selection === "jev";
-    for (const { judgement } of answer?.shown ?? []) {
+    const mixed = found.some(({ judgement }) => !judgement.unjudged && !judgement.kept) && answer?.base.selection === "jev";
+    for (const { judgement } of found) {
       const { candidate } = judgement;
       if (used.has(candidate.id)) continue;
       const file = this.file(candidate.path), source = file && await this.source(file), block = source?.blocks.find(({ id }) => id === candidate.id);
@@ -198,6 +203,7 @@ class Look {
   }
 
   private whyNot(block: Block, answer: Answer): string {
+    if (this.unsaid.has(block.id)) return "Nobody says now that it argues against your sentence.";
     const { why, extent } = whyAbsent(block, answer, this.host.index);
     if (why === "unknown") throw new Behind();
     return whyNot(why, extent, answer);

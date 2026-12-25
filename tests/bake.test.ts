@@ -45,7 +45,7 @@ describe('query builder templates',()=>{
   for(const preset of Object.keys(PRESETS)){
    const text=noteOf(newWording({question:'How do we live?',lookFor:preset}));
    const q=parseQuery('Queries/test.md',text,'Queries');
-   expect(q.question).toBe('How do we live?');expect(q.limit).toBe(6);expect(q.threshold).toBe(.5);
+   expect(q.question).toBe('How do we live?');expect(q.limit).toBe(preset==='against'?12:6);expect(q.threshold).toBe(.5);
    expect(q.contextPaths).toEqual([]);expect(q.criteria.true).toBe(PRESETS[preset].yes);
   }
  });

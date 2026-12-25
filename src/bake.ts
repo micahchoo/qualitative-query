@@ -111,14 +111,14 @@ export const markFor = ({ kept, changed, unjudged }: Judgement, mixed: boolean):
   kept ? kept.marked ? "Private:" : "Held back from Jev:" : changed ? "Changed since Jev read it:" : mixed && unjudged ? "Not judged by Jev:" : undefined;
 
 /** `wide`: the reader looked in the whole vault, although the note of the question names a place. */
-export async function bakeNote(app: App, result: QueryResult, spec: QuerySpec, queryPath: string, options: IndexWaitOptions & { wide?: boolean } = {}): Promise<TFile> {
+export async function bakeNote(app: App, result: QueryResult, spec: QuerySpec, queryPath: string, options: IndexWaitOptions & { wide?: boolean; /** What the passages are to the words of the question, when they do not answer it. */ about?: string } = {}): Promise<TFile> {
   if (!result.judgements.length) throw new Error("No passages to save. Open a question and wait for results.");
   const { judgements } = result;
   return save(app, judgements.map(({ candidate, kept }) => ({ block: candidate, marked: kept?.marked === true })), { ...options, question: await textName(spec.question) }, embeds => {
     const { summary, mark } = notJudged(result);
     const where = spec.scope && [["folder", spec.scope.folders], ["tag", spec.scope.tags.map(line => tagsIn(line).join(", "))], ["period", spec.scope.periods]].flatMap(([name, lines]) => (lines as string[]).map(line => `${name as string}: ${line}`));
     const passages = embeds.map((embed, i) => { const above = markFor(judgements[i], mark); return `${above ? `${above}\n\n` : ""}${embed}`; });
-    return { title: spec.question, text: `# ${spec.question.replace(/\r?\n/g," ")}\n\nFrom ${linkTo(app, "Saved question", queryPath) ?? queryPath} · ${new Date().toISOString()}\n\nThese passages stay in this order. Their text updates when the source notes change.\n\n${where?.length ? `The question looked only here, not in the whole vault: ${where.join("; ")}.\n\n` : ""}${summary}${passages.join("\n\n")}` };
+    return { title: options.about ? spec.question.replace(/[.\s]+$/, "") : spec.question, text: `# ${spec.question.replace(/\r?\n/g," ")}\n\nFrom ${linkTo(app, "Saved question", queryPath) ?? queryPath} · ${new Date().toISOString()}\n\n${options.about ? `${options.about}\n\n` : ""}These passages stay in this order. Their text updates when the source notes change.\n\n${where?.length ? `The question looked only here, not in the whole vault: ${where.join("; ")}.\n\n` : ""}${summary}${passages.join("\n\n")}` };
   });
 }
 

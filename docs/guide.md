@@ -21,7 +21,7 @@ The new note opens in Reading view and shows local matches.
 With a Jev key, it also shows how much text would go to Jev. Nothing is sent until you decide.
 Saving a second query with the same title creates a separate note.
 
-Builder defaults are six results, threshold 0.5, no context notes, and no adjacent expansion.
+Builder defaults are six results (12 for **What argues against my sentence**, which only the tab **Try a question** has), threshold 0.5, no context notes, and no adjacent expansion.
 The retrieval window comes from plugin settings, initially 1,000 candidates.
 
 ## Try a question before you save it
@@ -391,6 +391,7 @@ The link back to the query uses its full path to avoid same-name ambiguity.
 Expanded neighbours are not saved.
 A nested list embed targets the source item, not the plugin's assembled ancestor display.
 Headings and frontmatter cannot be saved as exact passage embeds.
+Footnotes are found, but a saved note shows an empty place for them, because Obsidian draws no footnote without its number in the text.
 The plugin rejects stale selections instead of editing a different passage.
 
 Saving again creates a new note. It does not overwrite your earlier selection. To bring the note that you have up to date, see [Refresh a saved selection](#refresh-a-saved-selection).
@@ -400,6 +401,54 @@ If a later file changes while saving passages, already-added IDs remain and are 
 
 Read the passages before you save them.
 Use the [review pipeline](PIPELINE.md) for an auditable manual review.
+
+## Find what argues against your answer
+
+You have a question and an answer in mind. The question finds passages about the subject, and many of them agree with you. Here you look for the others.
+
+1. Below a question, select **Find what argues against your answer**. The tab **Try a question** opens. It has your question in the list, and an empty field that looks in the same place.
+2. Write one sentence that you hold for true, such as “People do better work when they work from home.” Do not write a question: a question claims nothing.
+3. Read the passages. At each one, select **It argues against** or **It does not**.
+
+There are more ways to begin. Select a sentence in a note, and run **Find what argues against a sentence**, or select **Find what argues against this** in the menu of the editor. Or select **What argues against my sentence** under **Rules and place** in the tab.
+
+### Who says that a passage argues against it
+
+Local search finds passages near your sentence: they share words with it, or have a similar meaning. A line at each passage says which. A passage that agrees with you is as near as one that does not. So local search calls nothing an objection.
+
+| Label | What it means |
+| --- | --- |
+| Nobody judged this | It is near your sentence. It can speak for it, against it, or about something else. |
+| You: argues against it | You selected **It argues against**. **Take back** ends that. |
+| Jev: argues against it · 0.83 | Jev read it, and gave it 0.80 or more. |
+| Jev: perhaps argues against it · 0.62 | Jev gave it 0.50 to 0.79. Read it with care. |
+| Jev: does not argue against it · 0.20 | Jev gave it less than 0.50. |
+
+Passages below the minimum score of the question stand in a fold, **below minimum score**. The minimum is 0.50, unless you write another `threshold` in the note. With a higher one, the fold also holds passages that perhaps argue against it.
+
+A score of Jev is a guess, not a proof. **It does not** takes a passage out of the list, to a list below, where **Put back** returns it.
+
+### What was looked at
+
+A line above the passages says how many are near your sentence, how many of them Jev judged, and how many other passages nobody looked at. An objection in other words can be among those. So an empty list does not show that nothing argues against you. Then write the sentence in other words, or only its main point.
+
+The tab shows 12 passages, and **Show 12 more** adds to them, up to 100. **Only in this try** marks those that your question did not show. A passage that says your sentence and nothing more is not shown.
+
+### What is sent
+
+Nothing, until you open the offer above the passages and press **Check**. The offer says how much would go: your sentence, the rules, and the passages. See [Decide what to send](#decide-what-to-send). The context notes of your question are not taken over. Jev gets nothing of the sentence in these cases:
+
+- You selected it, and it comes from a private note. This is also so when you selected it in a public note that shows the private one, in the answer of a question, or in a saved selection. If your selection has words of several notes, each of them must be public. Signs count as words do: an emoji out of a private note is enough.
+- You selected it where the plugin cannot see from which note the words come, such as in search results or in a list that another plugin makes. The tab says so.
+- You began at a question, and the note of that question is private.
+
+The plugin does not know where words come from that you type or paste. Then it recognizes a private sentence only when it repeats eight words in a row, or has a link to the private note.
+
+Private passages are found on this device, and you can judge them yourself.
+
+### Save it
+
+**Save question** makes a note with your sentence, its rules and what you said about the passages. In that note, **Save passages** saves only the passages that you or Jev said argue against the sentence, and the new note says how many came from whom. If nobody said it of any passage, nothing is saved.
 
 ## Put two questions side by side
 

@@ -1,4 +1,4 @@
-import { MarkdownView, Notice, type App, type TFile } from "obsidian";
+import { MarkdownView, Notice, type App, type Editor, type TFile } from "obsidian";
 import { onePress } from "./one-press";
 import { applied, type Change } from "./saved-note";
 
@@ -11,7 +11,19 @@ const panesOf = (app: App, file: TFile): MarkdownView[] => {
   return views.sort((a, b) => Number(b === active) - Number(a === active));
 };
 const editorsOf = (app: App, file: TFile): MarkdownView[] => panesOf(app, file).filter(view => view.getMode() === "source");
-const alike = (views: MarkdownView[]): boolean => new Set(views.map(view => view.getViewData())).size < 2;
+/** The editors of this note, each with its text. */
+export const openEditors = (app: App, path: string): Array<{ editor: Editor; text: string }> => { const file = app.vault.getFileByPath(path); return file ? editorsOf(app, file).map(view => ({ editor: view.editor, text: view.getViewData() })) : []; };
+const alike = (views: readonly MarkdownView[]): boolean => new Set(views.map(view => view.getViewData())).size < 2;
+
+/**
+ * Save these panes of one note in one step, when all of them have the same words. A person can type meanwhile, and a pane
+ * that did not get the last letter yet, also one in Reading view, would write the note without it. Obsidian then took
+ * that letter out of the pane where it was typed.
+ */
+async function saveAlike(panes: readonly MarkdownView[]): Promise<void> {
+  for (let i = 0; i < ALIKE_TRIES && !alike(panes); i++) await pause(ALIKE_MS);
+  await Promise.all(panes.map(view => view.save()));
+}
 
 const EDITABLE = "input, textarea, [contenteditable=true]";
 /**
@@ -55,6 +67,8 @@ export const insertInNote = (app: App, file: TFile, update: (text: string) => st
 const SEEN_MS = 25, SEEN_TRIES = 20, WRITE_TRIES = 6;
 const pause = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms));
 const plain = (text: string): string => text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+/** Whether each open pane of this note has the text of the disk, so that nothing waits to be saved or merged. */
+export const panesSay = (app: App, file: TFile, disk: string): boolean => panesOf(app, file).every(view => plain(view.getViewData()) === plain(disk));
 /** Whether the file on the disk is the one that Obsidian read or wrote last. If it is not, a save of an editor writes over the lines of another program. */
 async function isAsKnown(app: App, file: TFile): Promise<boolean> {
   const stat = await app.vault.adapter.stat(file.path);
@@ -92,7 +106,7 @@ async function changeOnce(app: App, file: TFile, plan: (text: string) => Change[
   if (same && open.length && await ahead()) {
     // A person typed since the last save, or Obsidian has not merged the file yet. Only the first may be saved.
     if (!await isAsKnown(app, file)) return false;
-    await Promise.all(open.map(view => view.save()));
+    await saveAlike(open);
     // Obsidian passes over what is written from outside while it saves. The file has those lines, and the editor follows it.
     if (await ahead()) return inFile();
   }
@@ -112,7 +126,7 @@ async function changeOnce(app: App, file: TFile, plan: (text: string) => Change[
   put(changes);
   const after = editor.getValue(), known = await isAsKnown(app, file), now = await app.vault.read(file);
   // Another save of this editor can have been quicker. Then the change is on the disk already.
-  if ((known && now === disk) || [after, editor.getValue()].some(text => plain(text) === plain(now))) { await Promise.all(views.map(view => view.save())); return true; }
+  if ((known && now === disk) || [after, editor.getValue()].some(text => plain(text) === plain(now))) { await saveAlike(views); return true; }
   if (typing.file === file) put(takenBack(changes, before, after, editor.getValue()));
   return false;
 }

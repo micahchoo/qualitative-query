@@ -9,7 +9,7 @@ import type { OpenTry, Question } from "./questions";
 import { SavedNotes, type Saved } from "./saved-notes";
 import { MAX_TRIES, Tries, type ClosedTries, type Try } from "./tries";
 import type { Block } from "./types";
-import { blockOf, isBlank, PRESETS, readable, titleOf, type Wording } from "./wording";
+import { AGAINST, blockOf, isBlank, nameOf, PRESETS, readable, titleOf, usualLimit, type Wording } from "./wording";
 import { WordingFields } from "./wording-fields";
 
 export const TRY_VIEW = "qualitative-query-try";
@@ -35,6 +35,8 @@ const SLOW_MS = 4_000;
 /** Scores of another try come in groups. */
 const SCORES_MS = 800;
 const NAMED = 25;
+/** So many passages more with each press, and the most that a question can show. */
+const MORE = 12, MOST = 100;
 /** Obsidian shows an `aria-label` as a tooltip, which covers what is below. A name by an id is only for a screen reader. */
 let ids = 0, tabs = 0;
 const newId = (): string => `qq-try-${++ids}`;
@@ -55,6 +57,8 @@ export class TryView extends ItemView {
   private readonly notes: SavedNotes;
   private view?: QueryView;
   private words!: HTMLTextAreaElement;
+  private wordsName!: HTMLElement;
+  private moreButton!: HTMLElement;
   private fields!: WordingFields;
   private rules!: HTMLElement;
   private carried!: HTMLElement;
@@ -109,12 +113,14 @@ export class TryView extends ItemView {
     const { contentEl: el } = this;
     el.empty();
     el.addClass("qq-try");
-    const top = el.createDiv({ cls: "qq-try-top" }), named = (name: string) => { const id = newId(); top.createSpan({ text: name, attr: { id, hidden: "" } }); return { "aria-labelledby": id }; }, button = (parent: HTMLElement, action: string, text: string, press: () => void) => {
+    const top = el.createDiv({ cls: "qq-try-top" }), named = (name: string) => { const id = newId(), label = top.createSpan({ text: name, attr: { id, hidden: "" } }); return { label, name: { "aria-labelledby": id } }; }, button = (parent: HTMLElement, action: string, text: string, press: () => void) => {
       const made = parent.createEl("button", { text, attr: { type: "button", "data-qq-action": action } });
       this.registerDomEvent(made, "click", () => { if (made.getAttribute("aria-disabled") !== "true") press(); });
       return made;
     };
-    this.words = top.createEl("textarea", { cls: "qq-try-words", attr: { rows: "2", ...named("Question"), placeholder: "How does solitude differ from loneliness?" } });
+    const asked = named("Question");
+    this.wordsName = asked.label;
+    this.words = top.createEl("textarea", { cls: "qq-try-words", attr: { rows: "2", ...asked.name } });
     this.registerDomEvent(this.words, "input", () => this.changed({ question: this.words.value }));
     this.registerDomEvent(this.words, "keydown", event => {
       if (event.key !== "Enter" || event.isComposing || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -130,19 +136,21 @@ export class TryView extends ItemView {
     this.said = top.createEl("p", { cls: "qq-status", attr: { role: "status" } });
     this.bringBack = top.createEl("p", { cls: "qq-status" });
     this.said.hidden = this.bringBack.hidden = true;
-    this.listEl = top.createEl("ul", { cls: "qq-try-list", attr: named("Your tries") });
+    this.listEl = top.createEl("ul", { cls: "qq-try-list", attr: named("Your tries").name });
     const rules = top.createEl("details", { cls: "qq-try-rules" });
     this.rules = rules.createEl("summary");
     this.carried = rules.createEl("p", { cls: "qq-status" });
-    this.fields = new WordingFields(rules, this.host.scopes, () => this.tries.now.wording, change => this.changed(change));
+    this.fields = new WordingFields(rules, this.host.scopes, () => this.tries.now.wording, change => this.changed(change), true);
     const answer = el.createDiv({ cls: "qq-try-answer" });
     const passages = answer.createDiv();
+    this.moreButton = button(answer.createDiv({ cls: "qq-try-more" }), "more-near", `Show ${MORE} more`, () => this.changed({ limit: Math.min(MOST, (this.tries.now.wording.limit ?? 0) + MORE) }));
     this.view = this.addChild(new QueryView(this.host, passages, "", undefined, undefined, this.draft));
     this.elsewhere = answer.createEl("details", { cls: "qq-try-elsewhere" });
     this.elsewhere.hidden = true;
     // The passages have their own guard. The list moves with a message or a wrapped line above it, and the fold with the passages.
     this.listMoves = this.guard(top, top, [top]);
     this.guard(answer, this.elsewhere, [passages, this.elsewhere]);
+    this.guard(answer, this.moreButton.parentElement!, [passages]);
     const changed = ({ path }: TAbstractFile) => { if (this.tries.notes.includes(path)) void this.lookAtNotes([path]); }, { vault } = this.app;
     this.registerEvent(vault.on("create", changed)); this.registerEvent(vault.on("modify", changed)); this.registerEvent(vault.on("delete", changed));
     this.registerEvent(vault.on("rename", (file, from) => { if (this.tries.renamed(from, file.path)) this.keepLayout(); changed(file); }));
@@ -199,7 +207,7 @@ export class TryView extends ItemView {
   inFields(): OpenTry | undefined { const { now } = this.tries; return isBlank(now.wording) ? undefined : this.openTry(now); }
   private openTry(one: Try): OpenTry {
     const { wording, from } = one;
-    return { key: `${this.tab}:${one.id}`, words: titleOf(wording), asked: { path: freePath(this.app, this.host.settings.queryFolder, wording.question), text: this.tries.text(wording), block: blockOf(wording), from },
+    return { key: `${this.tab}:${one.id}`, words: titleOf(wording), asked: { path: freePath(this.app, this.host.settings.queryFolder, nameOf(wording)), text: this.tries.text(wording), block: blockOf(wording), from },
       write: update => { this.choose(update); this.keepLayout(); this.describe(); void this.view?.choicesChanged(); } };
   }
   /** Put this try in the fields. False when it is not one of this tab. */
@@ -225,11 +233,12 @@ export class TryView extends ItemView {
   }
 
   private readonly draft: Draft = ((view: TryView): Draft => ({
-    get path() { return freePath(view.app, view.host.settings.queryFolder, view.tries.now.wording.question); },
+    get path() { return freePath(view.app, view.host.settings.queryFolder, nameOf(view.tries.now.wording)); },
     get text() { return view.tries.text(); },
     get block() { const { wording } = view.tries.now; return isBlank(wording) ? undefined : blockOf(wording); },
     get from() { return view.tries.now.from; },
     startEmpty: () => view.startEmpty(),
+    against: () => view.startAgainst(),
     beside: () => { const tried = view.inFields(); if (tried) view.host.openPair({ words: tried.words, asked: tried.asked, tried }).catch(error => view.say(error instanceof Error ? error.message : String(error))); },
     write: update => { view.choose(update); view.keepLayout(); view.describe(); },
     waiting: text => { view.waiting = text; view.describe(); },
@@ -302,6 +311,14 @@ export class TryView extends ItemView {
     this.words.focus();
   }
 
+  /** The sentence is for the person to write. The question stays in the list, so what only this try finds is marked. */
+  private startAgainst(): void {
+    this.leave();
+    if (!this.tries.against()) { this.say(`This tab holds ${MAX_TRIES} tries, and no more. Take one out first.`); return; }
+    this.listMoves.during(() => { this.hush(); this.arrived(); });
+    this.words.focus();
+  }
+
   private go(id: number): void {
     this.leave();
     if (!this.tries.go(id)) return;
@@ -345,8 +362,8 @@ export class TryView extends ItemView {
     let file = saved?.file;
     if (!file || saved?.changed) {
       // The new note has a name and a folder of its own, so it would not be private by itself. Its words came from a note that is, so it gets the mark, and the person can delete it.
-      const before = file?.path, kept = from === undefined ? undefined : await this.host.privacy.origin(from), folder = this.host.settings.queryFolder, note = kept ? withMark(freePath(this.app, folder, wording.question), text) : text;
-      file = await createUniqueNote(this.app, folder, wording.question, note);
+      const before = file?.path, kept = from === undefined ? undefined : await this.host.privacy.origin(from), folder = this.host.settings.queryFolder, note = kept ? withMark(freePath(this.app, folder, nameOf(wording)), text) : text;
+      file = await createUniqueNote(this.app, folder, nameOf(wording), note);
       this.tries.savedIn(file.path, text);
       await this.notes.look([file.path]);
       this.keepLayout();
@@ -357,11 +374,15 @@ export class TryView extends ItemView {
 
   /** What stands around the answer: the buttons, the line under them and the list. */
   private describe(): void {
-    const { tries, view } = this, { now } = tries, blank = isBlank(now.wording), answer = view?.answer, there = answer !== undefined && (this.waiting === null || view?.fresh !== undefined), older = view?.older(), saved = this.notes.holding(now.wording);
+    const { tries, view } = this, { now } = tries, blank = isBlank(now.wording), answer = view?.answer, there = answer !== undefined && (this.waiting === null || view?.fresh !== undefined), older = view?.older(), against = now.wording.lookFor === AGAINST, saved = this.notes.holding(now.wording);
+    this.wordsName.setText(against ? "Your sentence" : "Question");
+    this.words.placeholder = against ? "People do better work when they work from home." : "How does solitude differ from loneliness?";
+    this.moreButton.parentElement!.hidden = !against || !view?.more || (now.wording.limit ?? MOST) >= MOST;
     this.saveButton.setAttribute("aria-disabled", String(blank || this.saving !== undefined));
     this.saveButton.setText(!saved ? "Save question" : saved.changed ? "Save as another note" : "Open the saved question");
     this.keepButton.setAttribute("aria-disabled", String(blank));
-    const text = blank ? "Type a question. The passages come while you type, and nothing is saved until you select Save question."
+    const text = blank && against ? "Write one sentence that you hold for true. The passages near it come while you type, and nothing is saved."
+      : blank ? "Type a question. The passages come while you type, and nothing is saved until you select Save question."
       : older !== undefined ? `Looking. The passages below answer the older words: “${older}”.`
       : view?.failed ? "This question has no answer now. The reason is below."
       : !answer ? "Looking for passages…"
@@ -371,7 +392,7 @@ export class TryView extends ItemView {
     if (!this.notes.reading && (there || (!blank && view?.failed))) this.tell(`${text}\n${blockOf(now.wording)}`, text.replace(/(passages?)\./, `$1 for “${titleOf(now.wording).replace(/\$/g, "$$$$")}”.`));
     const { lookFor, folder, tag, period, limit, threshold, adjacent, context } = now.wording, place = [folder, tag, period].map(line => line.replace(/\s*\n\s*/g, ", ").trim()).filter(Boolean).join(" · ");
     this.rules.setText(`Rules and place: ${PRESETS[lookFor]?.name ?? "as in the saved question"} · ${place || "the whole vault"}`);
-    const carried = [limit !== undefined && limit !== 6 && `limit: ${limit}`, threshold !== undefined && threshold !== 0.5 && `threshold: ${threshold}`, adjacent && `adjacent: ${adjacent}`, context.length && `context: ${context.join(", ")}`].filter(Boolean).join(" · ");
+    const carried = [limit !== undefined && lookFor !== AGAINST && limit !== usualLimit(lookFor) && `limit: ${limit}`, threshold !== undefined && threshold !== 0.5 && `threshold: ${threshold}`, adjacent && `adjacent: ${adjacent}`, context.length && `context: ${context.join(", ")}`].filter(Boolean).join(" · ");
     this.carried.setText(carried && `Also from the saved question: ${carried}.`);
     this.carried.hidden = !carried;
     this.offerClosed(blank && tries.all.length === 1);
@@ -424,7 +445,7 @@ export class TryView extends ItemView {
       row.words.setText(titleOf(one.wording) || "No words yet");
       row.words.setAttribute("aria-current", String(current));
       row.out.toggleClass("qq-held", current);
-      row.about.setText([this.rulesOf(one.wording), blocks === null ? "Cannot be answered now." : blocks ? `${count(blocks.length)}${away ? `, ${away} not in the answer below` : ""}` : "…", saved && (saved.changed ? "Saved, without your last changes" : "Saved")].filter(Boolean).join(" · "));
+      row.about.setText([this.rulesOf(one.wording), blocks === null ? "Cannot be answered now." : blocks ? `${count(blocks.length)}${away ? `, ${away} not in the answer below` : ""}` : !isBlank(one.wording) && "…", saved && (saved.changed ? "Saved, without your last changes" : "Saved")].filter(Boolean).join(" · "));
     });
   }
   /** Of a try, what its words do not say. */
@@ -462,7 +483,7 @@ export class TryView extends ItemView {
       for (const { id, wording, from } of missing) {
         let blocks: Block[] | null;
         try {
-          blocks = isBlank(wording) ? [] : (await this.view!.answerTo({ path: freePath(this.app, this.host.settings.queryFolder, wording.question), text: this.tries.text(wording), block: blockOf(wording), from }, run.signal)).map(({ judgement }) => judgement.candidate);
+          blocks = isBlank(wording) ? [] : (await this.view!.answerTo({ path: freePath(this.app, this.host.settings.queryFolder, nameOf(wording)), text: this.tries.text(wording), block: blockOf(wording), from }, run.signal)).map(({ judgement }) => judgement.candidate);
         } catch { blocks = null; }
         if (run.signal.aborted) return;
         this.found.set(id, blocks);
