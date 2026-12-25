@@ -3,6 +3,7 @@ import { displayText } from "./markdown";
 import { refKey, type MissingInclusion, type RemovedPassage, type Review } from "./manual-selection";
 import type { Expansion, ShownPassage } from "./selection";
 import { MAX_CONTEXT_CHARS } from "./limits";
+import { askedKey } from "./scope";
 import { passages, SendRequest, type Sending } from "./send-request";
 import { ScopeLine, type Place } from "./scope-line";
 import type { AnswerNow, Novelty } from "./news";
@@ -43,6 +44,10 @@ export interface PanelActions {
   save(): void;
   /** Ask again after an update failed. */
   retry(): void;
+  /** Try other words for this question, beside its note. */
+  tryWords(): void;
+  /** In a tried question: a try with nothing of the note that this one began with. */
+  startEmpty(): void;
 }
 export interface PanelContent {
   spec: QuerySpec;
@@ -88,6 +93,8 @@ interface Row {
   /** What came or changed since the reader marked the answer: in this passage, or in text that is drawn with it. `next`: another one follows. */
   tell(own: Novelty | undefined, near: Novelty | undefined, next: boolean): void;
   news: boolean;
+  /** No other try finds this passage. */
+  only(yes: boolean): void;
 }
 
 /**
@@ -115,6 +122,7 @@ export class ResultPanel extends Component {
   private readonly toolsEl: HTMLElement;
   private readonly saveButton: HTMLElement;
   private readonly saveStatus: HTMLElement;
+  private readonly otherWords: HTMLElement;
   private readonly detailsEl: HTMLDetailsElement;
   private readonly detailsSummary: HTMLElement;
   private readonly factsEl: HTMLElement;
@@ -138,7 +146,8 @@ export class ResultPanel extends Component {
   private removed?: Component;
   private closed = false;
 
-  constructor(private readonly app: App, private readonly container: HTMLElement, private readonly expand: Expansion, private readonly actions: PanelActions) {
+  /** `older` is there when the question is only tried: the words that this answers, when other words are typed now. */
+  constructor(private readonly app: App, private readonly container: HTMLElement, private readonly expand: Expansion, private readonly actions: PanelActions, private readonly olderNow?: (spec?: QuerySpec) => string | undefined) {
     super();
     container.empty();
     container.addClass("qq-view");
@@ -156,14 +165,17 @@ export class ResultPanel extends Component {
     this.unreadableText = this.unreadableEl.createSpan();
     this.button(this, this.unreadableEl, "read-again", "Read again", () => actions.readAgain());
     this.scopeLine = new ScopeLine(container, (parent, action, text, press) => this.button(this, parent, action, text, press), wide => actions.look(wide));
-    this.sendRequest = new SendRequest(this, container, (parent, action, text, press) => this.button(this, parent, action, text, press), (offer, passages) => actions.check(offer, passages));
+    this.sendRequest = new SendRequest(this, container, (parent, action, text, press) => this.button(this, parent, action, text, press), (offer, passages) => actions.check(offer, passages),
+      olderNow && "The scores of a check stay on this device, also if you never save this question. They are numbers, without your words.", olderNow && (() => actions.startEmpty()));
     this.newsLine = new NewsLine(container, (parent, action, text, press) => this.button(this, parent, action, text, press), { mark: answer => actions.markRead(answer), undo: () => actions.undoRead(), first: () => this.toNews(-1) });
     this.toolsEl = container.createDiv({ cls: "qq-bake-actions" });
     this.saveButton = this.button(this, this.toolsEl, "save", "Save passages", () => { if (this.saveButton.getAttribute("aria-disabled") !== "true") actions.save(); });
     this.toolsEl.createEl("small", { text: " Makes a note that links to these passages. Adds block IDs to their notes." });
     this.saveStatus = this.toolsEl.createEl("small", { attr: { role: "status" } });
+    this.otherWords = this.button(this, container.createDiv({ cls: "qq-other-words" }), "try-words", "Try other words", () => actions.tryWords());
+    this.otherWords.hidden = true;
     this.detailsEl = container.createEl("details", { cls: "qq-details" });
-    this.detailsEl.open = !container.ownerDocument.body.classList.contains("is-phone");
+    this.detailsEl.open = !olderNow && !container.ownerDocument.body.classList.contains("is-phone");
     this.detailsSummary = this.detailsEl.createEl("summary", { cls: "qq-status" });
     this.factsEl = this.detailsEl.createDiv();
     this.below = this.folded(({ review }) => review.result.belowThreshold ?? []);
@@ -235,6 +247,15 @@ export class ResultPanel extends Component {
     this.holding(undefined, () => { this.staleText.setText(reason === null ? "" : `Not updated. ${reason} `); this.staleEl.hidden = reason === null; });
   }
 
+  /** The passages answer these words, and other words are typed now. They can be read, and not used. */
+  older(words: string | undefined): void {
+    this.container.toggleClass("qq-older", words !== undefined);
+    this.container.toggleAttribute("inert", words !== undefined);
+  }
+
+  /** The passages, by block ID, that no other try finds. Undefined while that is not known. */
+  onlyHere(ids: ReadonlySet<string> | undefined): void { for (const row of this.rows) row.only(ids?.has(row.judgement.candidate.id) ?? false); }
+
   announce(text: string): void { this.liveEl.setText(text); }
 
   /** Show a finished or partial result. Resolves once it is on screen; false when the view closed first. */
@@ -244,9 +265,14 @@ export class ResultPanel extends Component {
     const below = rows && await this.build(this.below.rows, this.page(this.below, content), content, true);
     const kept = below && await this.build(this.kept.rows, this.page(this.kept, content), content, true);
     if (!rows || !below || !kept) return false;
+    const anew = this.olderNow !== undefined && (!this.content || askedKey(this.content.spec) !== askedKey(content.spec));
     this.content = content;
     this.holding(touched, () => {
-      this.toolsEl.hidden = !settled || !rows.length;
+      // What was said last was about the other question.
+      if (anew) this.liveEl.setText("");
+      this.toolsEl.hidden = !settled || !rows.length || this.olderNow !== undefined;
+      this.otherWords.hidden = !settled || this.olderNow !== undefined;
+      this.older(this.olderNow?.(content.spec));
       this.drawSending();
       this.drawUnreadable(content.unreadable);
       this.drawFacts(result, shown.length, content.sending);
@@ -261,7 +287,7 @@ export class ResultPanel extends Component {
       this.drawNews(settled ? content.reading : undefined, shown);
       this.drawUndo(settled ? content.undo : undefined);
       this.drawRemoved(settled ? review.removed : [], content.unreadable);
-    });
+    }, anew);
     return true;
   }
 
@@ -360,6 +386,8 @@ export class ResultPanel extends Component {
     this.sourceLink(owner, meta, first.candidate.path, () => row.judgement.candidate.lineStart);
     const novelty = meta.createSpan({ cls: "qq-novelty" });
     novelty.hidden = true;
+    const alone = meta.createSpan({ cls: "qq-novelty", text: "Only in this try" });
+    alone.hidden = true;
     meta.createSpan({ cls: "qq-breadcrumb", text: first.candidate.headingPath.join(" › ") });
     if (!local && !first.unjudged && !first.kept && spec.criteria.mode === "default") meta.createSpan({ text: first.contribution });
     if (first.manuallyIncluded) meta.createSpan({ text: "Manually included" });
@@ -418,6 +446,7 @@ export class ResultPanel extends Component {
 
     const row: Row = {
       key, signature, el, owner, judgement: first, news: false,
+      only: yes => { alone.hidden = !yes; },
       tell: (own, near, more) => {
         row.news = Boolean(own ?? near);
         el.toggleAttribute("data-qq-new", row.news);
@@ -514,8 +543,8 @@ export class ResultPanel extends Component {
    * focus in, or see first, stays at the same height; focus stays on the same control, or goes
    * to the same control of the passage that took its place.
    */
-  private holding(touched: string | undefined, change: () => void): void { this.arrivals.during(() => this.keepPlace(touched, change)); }
-  private keepPlace(touched: string | undefined, change: () => void): void {
+  private holding(touched: string | undefined, change: () => void, anew = false): void { this.arrivals.during(() => this.keepPlace(touched, change, anew)); }
+  private keepPlace(touched: string | undefined, change: () => void, anew: boolean): void {
     const { container } = this, doc = container.ownerDocument;
     const gone = (el: Element) => !el.isConnected || Boolean(el.closest("[hidden], .qq-held"));
     const active = doc.activeElement as HTMLElement | null;
@@ -538,7 +567,14 @@ export class ResultPanel extends Component {
 
     change();
 
-    if (scroller && holdStop && !gone(stop)) scroller.scrollTop += stop.getBoundingClientRect().top - stopBox.top;
+    // Another question: its best passage comes first, and no passage of the last one is worth holding.
+    if (anew) {
+      scroller?.scrollTo({ top: 0 });
+      // On a low screen the lines above the list would fill all of it, and a person who types would see no passage.
+      const best = scroller && this.rowsIn(this.listEl)[0], down = best ? best.getBoundingClientRect().top - scroller.getBoundingClientRect().top : 0;
+      if (scroller && down > scroller.clientHeight / 2) scroller.scrollTop = down;
+    }
+    else if (scroller && holdStop && !gone(stop)) scroller.scrollTop += stop.getBoundingClientRect().top - stopBox.top;
     else if (scroller && anchor) {
       // Whatever took a vanished passage's slot takes its height too; past the end, the one above keeps its own.
       const heir = !gone(anchor.el) ? undefined : this.undoEl?.dataset.qqUndo === anchor.key ? this.undoEl

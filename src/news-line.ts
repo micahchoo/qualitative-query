@@ -22,6 +22,8 @@ export interface Reading {
   fault?: string;
   /** The storage of the device has not answered yet. */
   waiting?: boolean;
+  /** The answer cannot be marked here: the question is only tried. */
+  fixed?: true;
 }
 
 /** What the label of a passage says. Of one that was read, nothing. */
@@ -91,6 +93,7 @@ export class NewsLine {
     this.reading = reading;
     this.el.hidden = !reading;
     if (!reading) return;
+    this.row.hidden = reading.fixed === true;
     if (before?.question !== reading.question || before.passages.join("\0") !== reading.passages.join("\0")) this.changed();
     const { news, fault, waiting } = reading, labels = [...news?.shown.values() ?? []], of = (novelty: Novelty) => labels.filter(label => label === novelty).length;
     const told = news ? [of("new") && `${of("new").toLocaleString()} new`, of("changed") && `${of("changed").toLocaleString()} changed`, of("replaced") && `${of("replaced").toLocaleString()} changed or replaced`, of("listed") && `${of("listed").toLocaleString()} new in this list`, news.gone.length && `${news.gone.length.toLocaleString()} gone`].filter(Boolean).join(", ") : "";

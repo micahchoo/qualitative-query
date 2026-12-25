@@ -1,3 +1,28 @@
+# 0.9.0
+
+**Try a question before you save it.** Run **Try a question** and type. The passages come while you type, in a tab of their own.
+
+- Press **Enter** to keep a wording and try the next. The tab says how many passages each wording shows, marks a passage that is **Only in this try**, and lists those that your other wordings show and this one does not. A tab holds 10 wordings.
+- No note is made or changed until you select **Save question**. Then there is one new note, with the words, rules, limits and place that stood in the tab at the press, and with the passages that you removed or moved.
+- While a search runs, the older passages stay, pale, and a line says which words they answer.
+- **Try other words** under a saved question opens the tab with that question. Its note does not change.
+- The dialog **Ask your vault** has a button **Try it first**.
+- When you close the tab, or the dialog, with words that stand in no note, a message quotes them and can open them again. The tab looks in the note itself: if you deleted the note, or changed the question in it, the words count as not saved. If you removed or moved passages in the tab after the save, the message says that the note does not have that. This works until Obsidian closes or the plugin starts again. An open tab comes back after a restart, because Obsidian keeps its words in its own layout file, `workspace.json`. After a crash, the letters of the last seconds can be missing. If the system ends Obsidian while it writes that file, all open tabs can be lost, and these words with them.
+- To try sends nothing. Jev gets text only when you press **Check**, after the same summary as in a saved question. A check stops when you type other words, unless the same question is also open in a note. The scores of a check stay on this device, also if you never save the question. They are numbers, without your words.
+- Nothing of a tried question goes to Jev when it began with **Try other words** in a private note, also after you changed the words, and also after you deleted that note. The same is true with the mark in its words, or with a private folder for new questions. If you save words that came from a private note, the new note gets `#private` too. The plugin cannot know where words come from that you paste yourself.
+- **Mark as read** and **Save passages** need a saved question.
+- On a phone with the keyboard open, the first passage stays on the screen while you type.
+
+**Fixed: a private question could close all others.** If a private note had a question made with the dialog, “Jev cannot check this question” stood under each other question with the same preset, because both notes have the same rules. Now the rules that the plugin itself wrote do not count as words of your private note. What you wrote still counts, also beside such a rule, and also a rule in which you changed one word.
+
+**Fixed: Check did nothing just after the start.** If a sync changed an open question in the first seconds, **Check** said “The question changed or was closed”.
+
+**Fixed: a pasted sign could break a question.** Some programs put a sign between lines that you cannot see (U+2028 or U+2029). A question with it said “Invalid query line”. Now the dialog and the tab write a space there, and notes that have the sign can be read.
+
+**Fixed: the dialog was wider than a narrow window.**
+
+Saved questions, choices, marks, settings and scores from versions 0.4.0 to 0.8.1 still load, and versions 0.8.0 and 0.8.1 open every question that 0.9.0 saves. A tab for trying is empty there, and its words are back when you install 0.9.0 again only if the tab stayed open. Touch is tested in phone emulation, not on a phone.
+
 # 0.8.1
 
 **Fixed: a double-click on Remove could take away two passages.** You saw one passage go, and the next one went with it. The line **Removed: …** named only the second one. This was in version 0.8.0 and in earlier versions.

@@ -47,6 +47,16 @@ adjacent: 0
 ```
 ````
 
+## Try the words first
+
+You seldom know the right words at the first try. Run **Qualitative Query: Try a question** and type: the passages come while you type, in a tab of their own.
+
+- Press **Enter** to keep a wording and try the next. The tab shows how many passages each wording finds, marks those that only this one finds, and lists those that it does not find.
+- No note is made or changed until you select **Save question**, and nothing goes to Jev unless you press **Check**.
+- A saved question has a button **Try other words**. It opens the same tab with that question, and does not change its note.
+
+See [the guide](docs/guide.md#try-a-question-before-you-save-it).
+
 ## Decide what Jev may read
 
 With a Jev key, a question shows local matches first. Above them it says what one check would send: how many passages, from how many notes, and how many characters, with the question, its rules and the context notes.

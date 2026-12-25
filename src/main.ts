@@ -9,7 +9,7 @@ import { NoteTexts } from "./note-texts";
 import { onePress } from "./one-press";
 import { insertInNote } from "./open-note";
 import { PrivateNotes } from "./private-notes";
-import { sameQuestion, Scopes } from "./scope";
+import { askedKey, Scopes } from "./scope";
 import { Notice, Plugin, TFile, TFolder, type MarkdownPostProcessorContext, type TAbstractFile } from "obsidian";
 import { EmbeddingIndex } from "./embeddings";
 import { downloadEmbeddings } from "./embedding-assets";
@@ -25,10 +25,15 @@ import { QueryView } from "./query-view";
 import { DEFAULT_SETTINGS, SettingsTab, normalizeSettings, type Settings } from "./settings";
 import { scoreNamespace } from "./score-identity";
 import { withoutBlockIds } from "./markdown";
-import type { Block } from "./types";
+import { choicesFor } from "./manual-selection";
+import { isBlank, specOf, wordingOf } from "./wording";
+import { renamedIn, stateOf, type ClosedTries, type TriesState } from "./tries";
+import { closedNotice, TRY_VIEW, TryView } from "./try-view";
+import type { Block, QuerySpec } from "./types";
 
 /** Where this device keeps the name of the database with what was marked as read. */
 const MARKS = "qualitative-query-read-id";
+const MAX_CLOSED = 10;
 
 export default class QualitativeQueryPlugin extends Plugin {
   settings: Settings = { ...DEFAULT_SETTINGS };
@@ -40,7 +45,7 @@ export default class QualitativeQueryPlugin extends Plugin {
   readonly privacy = new PrivateNotes(this.app, this.texts);
   readonly scopes = new Scopes(this.app, path => this.index.excludes(path));
   readonly checks = new Checks({
-    closed: offer => this.privacy.offer(offer, [...this.views].filter(view => view.question === offer.question).map(view => view.path)),
+    closed: (offer, askers) => this.privacy.offer(offer, askers),
     kept: ({ path, text }, texts) => this.privacy.passage(path, text, texts),
     asked: () => Promise.all([...this.views].map(view => view.asked())),
     inScope: ({ scope }, path, texts) => !scope || this.scopes.holds(scope, path, texts),
@@ -50,7 +55,7 @@ export default class QualitativeQueryPlugin extends Plugin {
       return file instanceof TFile ? this.texts.read(file, true) : undefined;
     },
     save: async (key, score) => { await this.scoreCache?.set(key, score); },
-  }, question => { for (const view of this.views) if (view.question && sameQuestion(view.question, question)) view.checkChanged(); });
+  }, question => { for (const view of this.views) view.answered(question); });
   stopped = false;
   readonly views = new Set<QueryView>();
   readonly autoViews = new Map<string, QueryView>();
@@ -73,6 +78,7 @@ export default class QualitativeQueryPlugin extends Plugin {
       readWorker: async () => EMBEDDING_WORKER_SOURCE,
     }), () => downloadEmbeddings(this.app.vault.adapter, this.pluginDirectory()));
     this.addCommand({ id: "build-query", name: "Ask your vault", callback: () => this.askVault() });
+    this.addCommand({ id: "try-question", name: "Try a question", callback: () => { void this.openTry(); } });
     this.register(onePress(this.addRibbonIcon("search", "Ask your vault", () => this.askVault())));
     const directory = this.pluginDirectory();
     const cachePath = `${directory}/scores-v1.json`;
@@ -116,15 +122,52 @@ export default class QualitativeQueryPlugin extends Plugin {
       const view = this.mount(el.createDiv({ cls: "qq-auto-view" }), ctx, undefined, key);
       this.autoViews.set(key, view);
     });
+    // Obsidian fills a tab of an earlier session as soon as it knows this kind, so all that it needs is there by now.
+    this.registerView(TRY_VIEW, leaf => new TryView(leaf, this));
+    this.privacy.origins.changed = () => { void this.app.workspace.requestSaveLayout(); };
+    for (const event of this.privacy.origins.watch(this.app.vault)) this.registerEvent(event);
     // Until the layout is ready, Obsidian has not listed the vault: a scan finds no notes, and every
     // note then arrives as a new one. Open questions wait for the first scan.
-    this.app.workspace.onLayoutReady(() => this.start());
+    this.app.workspace.onLayoutReady(() => {
+      this.start();
+      // Notes that nobody had listed yet were not there for the first look.
+      this.privacy.origins.lookAtAll();
+      // Obsidian loads a tab in the background only when a person looks at it. Without this, a close before that would say nothing about its words.
+      for (const leaf of this.app.workspace.getLeavesOfType(TRY_VIEW)) void leaf.loadIfDeferred();
+    });
     this.addSettingTab(new SettingsTab(this.app, this));
     this.addCommand({ id: "reindex-vault", name: "Reindex vault", callback: () => void this.scan() });
     this.addCommand({ id: "refresh-queries", name: "Refresh open questions", callback: () => this.scheduleQueries() });
   }
 
-  private askVault(): void { new QueryBuilder(this.app, this.settings.queryFolder, this.scopes).open(); }
+  private askVault(): void { new QueryBuilder(this.app, this.settings.queryFolder, this.scopes, this).open(); }
+
+  /** Words that were closed without a save, the newest last. In memory only: to try a question leaves nothing. */
+  private readonly closedTries: ClosedTries[] = [];
+  lastClosed(): ClosedTries | undefined { return this.closedTries[this.closedTries.length - 1]; }
+  forgetClosed(closed: ClosedTries): void { const at = this.closedTries.indexOf(closed); if (at >= 0) this.closedTries.splice(at, 1); }
+  closedTry(closed: ClosedTries): void {
+    this.closedTries.push(closed);
+    if (this.closedTries.length > MAX_CLOSED) this.closedTries.shift();
+    closedNotice(closed, () => { this.forgetClosed(closed); void this.openTry(closed.state); });
+  }
+
+  /** Without a state, the tab that is open, with its words. */
+  async openTry(state?: TriesState): Promise<void> {
+    const { workspace } = this.app, open = state ? undefined : workspace.getLeavesOfType(TRY_VIEW)[0], leaf = open ?? workspace.getLeaf("tab");
+    if (!open) await leaf.setViewState({ type: TRY_VIEW, active: true, state: state && { ...state } });
+    await workspace.revealLeaf(leaf);
+    if (leaf.view instanceof TryView) leaf.view.focusWords();
+  }
+
+  tryWords(spec: QuerySpec, text: string, from: string): void {
+    const wording = wordingOf(spec), taken = specOf(wording);
+    // A line without a value lets no note in. Without the line, the question would look everywhere.
+    if (JSON.stringify(taken.scope) !== JSON.stringify(spec.scope)) { new Notice("One of the lines “folder”, “tag” or “period” of this question cannot be taken over. Correct it in the note first."); return; }
+    const same = askedKey(taken) === askedKey(spec);
+    if (!same) new Notice("A line break or a row of backticks in the words or the rules was replaced, so this counts as another question. Its scores, and your choices about its passages, stay with the saved one.");
+    void this.openTry(isBlank(wording) ? undefined : stateOf(wording, same ? choicesFor(text, spec) : "", this.privacy.origins.begin(from)));
+  }
 
   /** Test builds of 0.5.0 stored what each question could send. Nothing reads that now, and nothing may. No published version made it. */
   private async forgetPermissions(identity: string): Promise<void> {
@@ -157,10 +200,10 @@ export default class QualitativeQueryPlugin extends Plugin {
     // Listen first, so a change during the scan is not missed.
     this.registerEvent(this.app.vault.on("create", file => this.scheduleIndex(file)));
     this.registerEvent(this.app.vault.on("modify", file => { this.privacy.changed(file.path); if (file instanceof TFile) void this.texts.saved(file); this.modified(file); }));
-    this.registerEvent(this.app.workspace.on("editor-change", (editor, { file }) => { if (file) this.texts.typed(file.path, editor.getValue()); this.checks.revision++; }));
+    this.registerEvent(this.app.workspace.on("editor-change", (editor, { file }) => { if (file) { const text = editor.getValue(); this.texts.typed(file.path, text); this.privacy.typed(file.path, text); } this.checks.revision++; }));
     this.texts.takeOpen();
     // Obsidian reads a note some time after it is written, and what it reads is a second witness of the mark.
-    this.registerEvent(this.app.metadataCache.on("changed", file => { if (this.privacy.reread(file.path)) { this.invalidateViews(); this.scheduleQueries(); } else if (this.scopes.reread(file)) this.scopeChanged(); }));
+    this.registerEvent(this.app.metadataCache.on("changed", file => { this.privacy.origins.touched(file.path); if (this.privacy.reread(file.path)) { this.invalidateViews(); this.scheduleQueries(); } else if (this.scopes.reread(file)) this.scopeChanged(); }));
     this.registerEvent(this.app.vault.on("delete", file => {
       this.invalidateViews();
       this.index.remove(file.path);
@@ -170,6 +213,7 @@ export default class QualitativeQueryPlugin extends Plugin {
       window.clearTimeout(this.fileTimers.get(oldPath));
       this.fileTimers.delete(oldPath);
       this.index.remove(oldPath, file.path);
+      for (const closed of this.closedTries) closed.state = renamedIn(closed.state, oldPath, file.path);
       if (file instanceof TFolder) this.scopes.renamed(oldPath, file.path);
       if (file instanceof TFile && file.extension !== "md") { this.invalidateViews(); this.scheduleQueries(); }
       else this.scheduleIndex(file);

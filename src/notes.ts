@@ -4,6 +4,12 @@ export function safeTitle(title: string): string {
   return Array.from(title, char => char.charCodeAt(0) < 32 ? " " : char).join("").replace(/[\\/:*?"<>|#[\]^]/g, " ").replace(/\s+/g, " ").trim().slice(0, 100) || "Query";
 }
 
+/** The name that a new note with this title gets now. */
+export function freePath(app: App, folder: string, title: string): string {
+  const base = `${folder ? folder + "/" : ""}${safeTitle(title)}`;
+  for (let number = 1; ; number++) { const path = `${base}${number === 1 ? "" : ` ${number}`}.md`; if (!app.vault.getAbstractFileByPath(path)) return path; }
+}
+
 // All callers share one creation queue per vault, including folder preparation.
 const creations = new WeakMap<App["vault"], Promise<unknown>>();
 

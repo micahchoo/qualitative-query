@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { newWording, noteOf } from "../src/wording";
 import { beforeEach, describe, expect, it } from "vitest";
 import { FENCE, QUERY, settle } from "./open-question";
 import { held, jev, long, open, store } from "./sending";
@@ -101,10 +102,16 @@ describe("a question that has something private in it", () => {
     ["a context note that repeats a private note", { "Ctx/C.md": "Mine.\n\nMy plan is to leave this town in May", "Notes/P.md": "#private\n\nMy plan is to leave this town in May" }, `${wide}\ncontext: [[Ctx/C.md]]`, "its context repeats words of Notes/P.md"],
     ["the note that asks", { [QUERY]: "# Solitude\n#private\n" }, wide, `the note that asks it, ${QUERY}, is private`],
     ["a link in its rules", { "Notes/P.md": "#private\n\nx" }, `${wide}\ntrue: It agrees with [[Notes/P.md]]`, "its text links to Notes/P.md"],
+    ["a rule of the plugin with one word changed", { "Notes/P.md": "#private\n\nSelect passages that directly answer the question with angry content." }, `${wide}\ninstructions: Select passages that directly answer the question with angry content.`, "its text repeats words of Notes/P.md"],
+    ["words over the border of a rule of the plugin", { "Notes/P.md": "#private\n\nMy solitude. Select passages that directly answer the question with substantive content." }, wide.replace("What is solitude?", "My solitude.") + "\ninstructions: Select passages that directly answer the question with substantive content.", "its text repeats words of Notes/P.md"],
     ["words of a private note", { "Notes/P.md": "#private\n\nWhat is solitude if one never chose it at all?" }, wide.replace("What is solitude?", "What is solitude if one never chose it?"), "its text repeats words of Notes/P.md"],
   ])("cannot be checked, says why, and keeps its local matches: %s", async (_name, extra, fence, says) => {
     const v = open({ ...notes, ...extra }, { fence }); await calm(); expect(v.send()).toBeNull(); expect(v.ended()).toContain("Jev cannot check this question, because"); expect(v.ended()).toContain(says); expect(v.ended()).toContain(/ is private: /.test(says) || /, is private$/.test(says) ? "take that note out of the question, or remove the mark" : "write private: false in the properties of the note that has them"); expect(v.words().length).toBeGreaterThan(3); expect(v.el.querySelector('.qq-send:not([hidden]) [data-qq-action="send"]')).toBeNull(); expect(net.wire).toEqual([]);
   });
+});
+it("stays open when a private note asks another question with the same rules of the plugin", async () => {
+  const block = (question: string) => noteOf(newWording({ question })), rules = /mode: generic\n[^]*?(?=\nlimit)/.exec(block("x"))![0];
+  const v = open({ ...notes, "Queries/Secret.md": `#private\n\n${block("My divorce")}` }, { fence: `question: What is solitude?\n${rules}` }); await calm(); expect(v.send()).not.toBeNull(); expect(v.el.textContent).not.toContain("cannot check");
 });
 describe("a public note that shows a private one", () => {
   const shows = { "Notes/P.md": "#private\n\nMy solitude began when Ann left me and the dog", "Notes/A.md": "Alpha solitude .9\n\nBravo solitude [[Notes/P.md]]\n\nCharlie solitude ![[Notes/P.md#^x]]\n\n- My solitude began when Ann left me and the dog" };

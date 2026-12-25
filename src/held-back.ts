@@ -1,5 +1,6 @@
 import { TFile, type App, type CachedMetadata } from "obsidian";
 import { withoutBlockIds } from "./markdown";
+import { PRESETS } from "./wording";
 
 /**
  * The help, beside the promise of `private-notes.ts`: a passage of another note is held back when it is recognized
@@ -36,7 +37,7 @@ export class HeldBack {
 
   take(path: string, texts: string[], isPrivate: boolean): void {
     this.forget(path);
-    const known: Known = isPrivate ? { runs: new Set(texts.flatMap(text => [...pieces(text)].flatMap(runsOf))) } : { lines: new Set(texts.flatMap(text => [...longLines(text), ...[...pieces(text)].flatMap(blockOf)])) };
+    const known: Known = isPrivate ? { runs: new Set(texts.flatMap(text => [...pieces(text)].flatMap(runsOfPerson))) } : { lines: new Set(texts.flatMap(text => [...longLines(text), ...[...pieces(text)].flatMap(blockOf)])) };
     this.notes.set(path, known);
     count(this.runs, known.runs, 1); count(this.lines, known.lines, 1);
   }
@@ -163,6 +164,25 @@ function runsOf(piece: string): number[] {
   const words = wordsOf(piece), found: number[] = [];
   for (let at = 0; at + RUN <= words.length; at++) found.push(numberOf(words, at, RUN));
   return found;
+}
+/** The sentences that the plugin itself writes in each question note. No version that was published had others. */
+const PLUGIN_SENTENCES = Object.values(PRESETS).flatMap(({ instructions, yes, no }) => [instructions, yes, no]);
+/**
+ * The runs of a private note, without those that lie wholly inside a sentence of the plugin. Each question note holds
+ * these sentences, so one private question closed Jev for all others with the same rules.
+ *
+ * Only a whole sentence counts, letter for letter: with one word changed it is a sentence of a person. A run that also
+ * has a word from before, behind or between such sentences stays.
+ */
+function runsOfPerson(piece: string): number[] {
+  const ours = PLUGIN_SENTENCES.filter(sentence => piece.includes(sentence));
+  if (!ours.length) return runsOf(piece);
+  // Each word of such a sentence is replaced by the name of the place where the sentence stands. The rest is read as always.
+  let places = 0;
+  const named = wordsOf(ours.reduce((text, sentence) => text.replaceAll(sentence, () => { const name = `qqsentence${places++}`; return sentence.replace(/[\p{L}\p{N}]+/gu, name); }), piece)), words = wordsOf(piece);
+  if (named.length !== words.length) return runsOf(piece);
+  const placeAt = (at: number) => /^qqsentence\d+$/.test(named[at]) && named[at] !== words[at] ? named[at] : undefined;
+  return runsOf(piece).filter((_run, at) => { const place = placeAt(at); return place === undefined || named.slice(at, at + RUN).some(name => name !== place); });
 }
 /** 53 bits, so that two different runs do not meet by chance in a large vault. */
 function numberOf(words: string[], from: number, count: number): number {

@@ -140,7 +140,7 @@ describe("a held key", () => {
 
 describe("the dialog and the settings", () => {
   it("the dialog takes no key that was held before it opened, and saves one question for a double click", () => {
-    const dialog = new QueryBuilder({} as App, "Queries", { look: () => undefined } as never); document.body.append(dialog.containerEl); dialog.onOpen();
+    const dialog = new QueryBuilder({} as App, "Queries", { look: () => undefined } as never, { openTry: async () => {}, closedTry: () => {} }); document.body.append(dialog.containerEl); dialog.onOpen();
     const field = dialog.containerEl.querySelector("textarea")!, save = Array.from(dialog.containerEl.querySelectorAll("button")).at(-1)!, under = elsewhere("button");
     expect(key(field, "Enter", { repeat: true })).toBe(false);
     click(save); now += 90; expect(click(under)).toBe(false);

@@ -7,6 +7,8 @@ export interface Place {
   words: string;
   /** The reader widened the question here. The note was not changed. */
   wide: boolean;
+  /** It cannot be widened here: the lines themselves are in fields beside it. */
+  fixed?: true;
   /** Why it cannot be widened or narrowed now. */
   busy?: string;
 }
@@ -19,6 +21,7 @@ const AGAIN_MS = 500;
 /** What the lines `folder:`, `tag:` and `period:` let in, above the offer that they limit, and the way out of them. */
 export class ScopeLine {
   private readonly el: HTMLElement;
+  private readonly row: HTMLElement;
   private readonly what: HTMLElement;
   private readonly count: HTMLElement;
   private readonly remarks: HTMLElement;
@@ -34,7 +37,7 @@ export class ScopeLine {
     this.what = this.el.createEl("p");
     this.remarks = this.el.createEl("ul", { cls: "qq-warning" });
     this.count = this.el.createEl("p", { cls: "qq-status" });
-    const row = this.el.createDiv({ cls: "qq-send-actions qq-scope-actions" });
+    const row = this.row = this.el.createDiv({ cls: "qq-send-actions qq-scope-actions" });
     // Below the button, so that opening one does not move the button.
     this.unclear = new LeftOut(this.el, "A property “date” decides, also when it cannot be read. Write it as year, month, day, such as 2025-03-14. In 03/04/2025, nobody can tell the day from the month.");
     this.undated = new LeftOut(this.el, "To give a note a date, write one in its properties, such as date: 2025-03-14. The time of the file is not used, because a sync or a copy changes it.");
@@ -53,6 +56,7 @@ export class ScopeLine {
     this.el.hidden = !place;
     if (!place) return;
     this.wide = place.wide;
+    this.row.hidden = place.fixed === true;
     const where = place.words ? `notes ${place.words}` : "the notes that its lines name";
     this.what.setText(place.wide ? `Looks in the whole vault for now. The question itself still says: only ${where}.` : `Looks only in ${where}.`);
     this.button.setText(place.wide ? "Use the narrow question again" : "Search the whole vault");

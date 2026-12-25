@@ -1,7 +1,8 @@
-import { parseYaml, type App, type TFile } from "obsidian";
+import { parseYaml, type App } from "obsidian";
 import type { QueryCriteria, QuerySpec } from "./types";
 
-function scalar(value: string): string | number | boolean | string[] {
+/** What a value in a block means. */
+export function asScalar(value: string): string | number | boolean | string[] {
   const clean = value.trim();
   if (clean === "true" || clean === "false") return clean === "true";
   if (/^-?\d+(\.\d+)?$/.test(clean)) return Number(clean);
@@ -41,7 +42,8 @@ export function parseQuery(path: string, text: string, folder: string, blockSour
   const fields: Record<string, string | number | boolean | string[]> = { ...fm };
   const supported = new Set(["question", "criteria", "mode", "instructions", "true", "false", "limit", "threshold", "adjacent", "context", "contexts"]);
   const scope = { folders: [] as string[], tags: [] as string[], periods: [] as string[] };
-  const entries = code.split("\n").filter(line => line.trim()).map(line => ({ line, match: /^\s*([\w-]+):\s*(.*)$/.exec(line) }));
+  // Only \n ends a line here. A value can hold other signs that some programs take for the end of a line, such as U+2028.
+  const entries = code.split("\n").filter(line => line.trim()).map(line => ({ line, match: /^\s*([\w-]+):\s*(.*)$/s.exec(line) }));
   const hasFields = entries.some(({ match }) => match && supported.has(match[1]));
   const scoped = entries.filter(({ match }) => match && placeOf(match[1]));
   // A block that has only these lines asks nothing. 0.6.0 takes such a line for a question to the whole vault.
@@ -52,9 +54,9 @@ export function parseQuery(path: string, text: string, folder: string, blockSour
   if (hasFields) for (const { line, match } of entries) {
     if (!match) throw new Error(`Invalid query line: ${line}. Use field: value, or write the whole question without fields.`);
     const place = placeOf(match[1]);
-    if (place) { scope[place].push(match[2].trim().replace(/^(["'])(.*)\1$/, "$2").trim()); continue; }
+    if (place) { scope[place].push(match[2].trim().replace(/^(["'])(.*)\1$/s, "$2").trim()); continue; }
     if (!supported.has(match[1])) throw new Error(`Unknown query field: ${match[1]}. Use question, folder, tag, period, context, limit, threshold, adjacent, mode, instructions, true, or false.`);
-    fields[match[1]] = scalar(match[2]);
+    fields[match[1]] = asScalar(match[2]);
   }
   for (const name of ["question", "instructions", "true", "false"] as const) {
     if (fields[name] !== undefined && typeof fields[name] !== "string") throw new Error(`${name} must be text.`);
@@ -87,7 +89,7 @@ function validatedNumber(value: unknown, name: string, min: number, max: number,
   return value;
 }
 
-export function resolveContext(app: App, queryFile: TFile, paths: string[]): Set<string> {
+export function resolveContext(app: App, queryFile: { readonly path: string }, paths: string[]): Set<string> {
   const result = new Set<string>();
   const unresolved: string[] = [];
   for (const path of paths) {

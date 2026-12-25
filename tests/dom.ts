@@ -9,7 +9,7 @@ export function installObsidianDom(): void {
     for (const [name, value] of Object.entries(options.attr ?? {})) el.setAttribute(name, value);
     return el;
   };
-  Object.assign(globalThis, { createEl: make, createDiv: (options?: Options) => make("div", options) });
+  Object.assign(globalThis, { createFragment: () => document.createDocumentFragment(), createEl: make, createDiv: (options?: Options) => make("div", options) });
   Object.assign(HTMLElement.prototype, {
     createEl(this: HTMLElement, tag: string, options?: Options) { return this.appendChild(make(tag, options)); },
     createDiv(this: HTMLElement, options?: Options) { return this.appendChild(make("div", options)); },
@@ -18,6 +18,7 @@ export function installObsidianDom(): void {
     setText(this: HTMLElement, text: string) { this.textContent = text; },
     addClass(this: HTMLElement, ...names: string[]) { this.classList.add(...names); },
     removeClass(this: HTMLElement, ...names: string[]) { this.classList.remove(...names); },
+    toggleClass(this: HTMLElement, name: string, on: boolean) { this.classList.toggle(name, on); },
     scrollIntoView() {},
   });
 }

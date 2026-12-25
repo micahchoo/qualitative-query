@@ -111,14 +111,14 @@ describe("a press", () => {
     expect(net.wire).toHaveLength(79); expect(net.wire).not.toContain(words); expect(v.ended()).toContain("1 passage changed after you saw it");
   });
   it("gives its turns to another question at once when it ends", async () => {
-    let asks = 0; const checks = new Checks({ ...allGoes, asked: async () => { asks++; return ["b"]; }, context: async () => "", save: async () => {}, note: async path => [`${path} solitude .8`] }, () => {}); checks.use(jev(1));
+    let asks = 0; const checks = new Checks({ ...allGoes, asked: async () => { asks++; return [{ question: "b", asker: "Q.md" }]; }, context: async () => "", save: async () => {}, note: async path => [`${path} solitude .8`] }, () => {}); checks.use(jev(1));
     const offer = (question: string, count: number) => ({ question, asked: { question, criteria: { mode: "generic" as const }, contextPaths: [] }, context: "", model: "jev-1.13.0", batchSize: 1, passages: Array.from({ length: count }, (_, i) => ({ key: question + i, path: question + i, text: `${question}${i} solitude .8` })) });
     checks.start(offer("a", 1000), 1000); await settle(); checks.stop("a"); checks.start(offer("b", 1), 1); await wait(450); await settle();
     expect(net.wire).toEqual(["b0 solitude .8"]); expect(asks).toBeLessThan(20);
   });
   it("looks again when a note changes while it reads another", async () => {
     const notes: Record<string, string> = { "a.md": "Alpha solitude .9", "b.md": "Bravo solitude .8" }; let once = true;
-    const checks: Checks = new Checks({ ...allGoes, asked: async () => ["q"], context: async () => "", save: async () => {}, note: async path => {
+    const checks: Checks = new Checks({ ...allGoes, asked: async () => [{ question: "q", asker: "Q.md" }], context: async () => "", save: async () => {}, note: async path => {
       const text = notes[path];
       if (path === "b.md" && once) { once = false; notes["a.md"] = "SECRET solitude .9"; checks.revision++; }
       return [text];

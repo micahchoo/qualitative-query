@@ -1,6 +1,9 @@
 # Domain glossary
 
 - **Question**: A saved request to find passages in the vault.
+- **Wording**: One way to ask: the words, the rules, the limits, the context and the place. It is all that a question note says about what to look for.
+- **Try**: A wording in a tab for trying. It is in no note. The tab owns its words, and Obsidian keeps them with the tab.
+- **Origin**: The note whose question a try began with. While that note is private, or nobody can tell whether it is, Jev gets nothing of the try. If the note was private at the last look and then went away or got other text, or the plugin started again since, the try stays closed for good. Changed words do not end this. Only a try that begins with empty fields has no origin.
 - **Passage**: An original block of text in a source note.
 - **Local retrieval**: Finding candidate passages on the device through keywords and, when available, related wording.
 - **Candidate**: A passage shortlisted for a question, before Jev checks whether it answers that question.

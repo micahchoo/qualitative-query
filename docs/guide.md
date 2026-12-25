@@ -24,6 +24,52 @@ Saving a second query with the same title creates a separate note.
 Builder defaults are six results, threshold 0.5, no context notes, and no adjacent expansion.
 The retrieval window comes from plugin settings, initially 1,000 candidates.
 
+## Try a question before you save it
+
+Run **Qualitative Query: Try a question**. A tab opens with a field for the question. Type, and the passages come below, shortly after your last letter. In the dialog **Ask your vault**, **Try it first** opens the same tab with what you typed there.
+
+While a search runs, the older passages stay, pale, and a line says which words they answer. You can use the buttons again when the passages answer the words in the field.
+
+**Compare wordings.** Press **Enter**, or select **Keep, and try other words**. The wording goes into a list, and you type the next one. A tab holds 10 wordings.
+
+- Each line of the list says how many passages that wording shows, and how many of them are not in the answer below.
+- **Only in this try** marks a passage that no other wording in the list shows.
+- Below the passages, a line counts those that other wordings show and this one does not. Open it to read them and to see which words found them.
+- Select a line to go back to that wording. **Take out** removes a line, and **Put back** returns it.
+
+The comparison is about the passages that each wording shows, six at most unless the question has another limit. A passage that is “only in this try” can still be further down among the matches of another one. Two passages that share a line of a note count as the same.
+
+**Rules and place** has the fields of the dialog: what to look for, when to include or exclude, folder, tag and period. Each wording has its own.
+
+| What happens | Result |
+| --- | --- |
+| You type, keep a wording, remove a passage or move one | No note is made or changed. The tab remembers it. Obsidian keeps what an open tab holds in its own layout file, `workspace.json` in the settings folder of the vault. |
+| You select **Keep note private** at a passage | The mark is written in that note, as in a saved question. |
+| You select **Save question** | The plugin makes one note, with the words, rules, limits and place that stood in the tab when you pressed, and with the passages that you removed or moved for this wording. The other wordings are not in it. The tab stays open. |
+| Notes change while the tab is open | The answer and the comparison follow. Behind another tab, they follow when you come back to it. Your words stay. |
+| You change the question, its rules, a limit or its place in the note that you saved, or delete that note | The tab says **Not saved** again, because it looks in the note itself. The same is true when the note cannot be read. You can write other text in the note, and the tab still says **Saved**. |
+| You remove or move a passage in the note that you saved | The tab still says **Saved**. The note is the newer one, and the tab keeps showing the passages as you left them in the tab. |
+| You remove or move a passage in the tab after the save | The note does not have that. The tab says so, and the button is **Save as another note**. It makes a second note and does not change the first. |
+| You close the tab with words that stand in no note, or with passages that you removed or moved after the save | A message quotes the words, and **Open again** brings the tab back. After that, an empty **Try a question** tab still offers them, until Obsidian closes or the plugin starts again. It keeps the last 10 closed tabs. |
+| You close the dialog **Ask your vault** with words in it | The same. |
+| Obsidian closes or starts again with the tab open | The tab comes back with its words. If Obsidian crashes, the letters of the last seconds can be missing. If the system ends Obsidian while it writes its layout file, Obsidian seldom loses that file, and then all open tabs are gone, with the words in this one. Save a question that you want to keep. |
+| You press **Check** | As in a saved question: you see first how much would go, and one press sends it once. The offer is folded here, so open it first. The check stops when you type other words, unless the same question is also open in a note. |
+| You throw the wording away after a check | Its scores stay on this device. They are numbers, without your words. If you try or save the same question later, they are there. |
+
+Jev gets nothing of a tried question in these cases:
+
+- Its words have the mark, for example `#private`, or the folder for new questions is private.
+- You opened it with **Try other words** in a note that is private now. This stays so when you change the words, keep them, close the tab and open it again, or rename that note. It is also so while that note is missing or cannot be read.
+- That note was private, or could not be read, and then it was deleted or got other text. This try stays closed for good, also when a public note gets the same name. The same is true after a restart of Obsidian or of the plugin if the note was private before it.
+
+If you remove only the mark in the note itself while Obsidian runs, Jev can check the try again. After more changes, select **Try other words** in that note again. A public note that a sync deletes and writes anew changes nothing. The tab says which note it is. **Start with empty fields** begins a wording that has nothing of that note, and Jev can check that one. If you save words that came from a private note, the new note gets `#private` too, and a message says so. Delete that word to let Jev read the new note.
+
+The plugin does not know where words come from that you type or paste yourself. If you copy a question from a private note by hand, it is recognized only when it repeats eight words in a row. A question that you saved before you marked the first note is a note of its own, so mark it too.
+
+**Mark as read** and **Save passages** need a saved question.
+
+**Try other words** under the passages of a saved question opens the tab with that question, its rules, limits, context notes, and your choices about its passages. Its note does not change. To save new words makes a new note. If something of the question cannot be taken over as it is, such as a line break in its words, a message says so.
+
 ## Decide what to send
 
 A question with passages that Jev has not judged shows an offer above its local matches:
@@ -135,7 +181,7 @@ Below each result, **Keep note private** writes `#private` in the note: at the t
 | A passage of a private note | It is a local match, marked **Private · local match**, with the reason. It has no Jev score. |
 | A context note that is private, also when only a section of it is used | Jev cannot check the question. The question names the note. |
 | A canvas as context | Jev can check the question, unless a card has the mark, shows or links to a private note, or repeats one. Then the question says which. |
-| A question in a private note | Jev cannot check it. Its local matches stay. |
+| A question in a private note | Jev cannot check it. Its local matches stay. **Try other words** opens it in a tab, and there Jev cannot check it either. |
 | You add a mark during a check | What has not left stays. The question says how many passages that was. A mark that you typed counts before Obsidian saves it. A mark that a sync writes counts when it is on this device. |
 | You remove a mark | The passages are offered again. Nothing is sent until you press **Check**. |
 | Jev read a passage before you marked it | Text that was sent cannot be called back. The score is not shown. The passage says **Jev read it before for this question**. It does not say so for other questions. If you remove the mark, the score returns. |
@@ -149,7 +195,7 @@ An older version of this plugin on another device does not know the mark. Update
 This is a help, not a promise. The plugin holds back a passage of another note when it recognizes one of these:
 
 - A link to a private note, or an embed of it. An old name of a private note counts until you close Obsidian.
-- Eight words in a row that are also in a private note. In writing without spaces, such as Chinese, each character counts as a word.
+- Eight words in a row that are also in a private note. In writing without spaces, such as Chinese, each character counts as a word. The rules that a preset of the dialog writes do not count, unless you changed them.
 
 It does **not** recognize:
 

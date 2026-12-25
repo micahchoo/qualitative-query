@@ -63,3 +63,54 @@
 .is-mobile .qq-news summary { padding-block: 12px; box-sizing: border-box; }
 .qq-novelty { color: var(--text-normal); font-weight: var(--font-semibold); }
 .qq-result[data-qq-new] { border-inline-start: 3px solid var(--interactive-accent); padding-inline-start: 0.6em; }
+/* A tab for trying words. The fields stand still above, and the answer scrolls below them. */
+.view-content.qq-try { container: qq-try / size; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.qq-try [hidden] { display: none; }
+.qq-try-top { container-type: inline-size; position: relative; flex: none; max-height: 55%; overflow-y: auto; padding: var(--size-4-3) var(--size-4-4) var(--size-4-2); border-bottom: 1px solid var(--background-modifier-border); }
+.qq-try-top > .qq-status { margin: 0.4em 0; }
+.qq-try-words { display: block; width: 100%; resize: vertical; font-size: var(--font-ui-medium); }
+.qq-try-top button[aria-disabled="true"] { opacity: 0.4; cursor: default; box-shadow: none; }
+/* One line in a wide tab and two in a narrow one, whatever it says, so that nothing below it moves. */
+.qq-try-status { box-sizing: border-box; line-height: 1.4; height: 1.4em; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; }
+@container (max-width: 560px) { .qq-try-status { height: 2.8em; -webkit-line-clamp: 2; } }
+.qq-try-list { list-style: none; margin: 0.4em 0; padding: 0; }
+.qq-try-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.75em; padding: 0.15em 0; }
+.qq-try-list .qq-held { visibility: hidden; }
+.qq-try-list li > .qq-status { margin-inline-start: auto; }
+.qq-try-top .qq-try-go { flex: 0 1 auto; max-width: 100%; width: auto; min-width: 0; height: auto; min-height: var(--input-height); justify-content: start; text-align: start; white-space: normal; overflow-wrap: anywhere; background: transparent; box-shadow: none; }
+.qq-try-top .qq-try-go[aria-current="true"] { font-weight: var(--font-semibold); background: var(--background-modifier-active-hover); }
+@container (max-width: 560px) {
+  .qq-try-list li { display: grid; grid-template-columns: 1fr auto; }
+  .qq-try-list .qq-try-go { grid-column: 1 / -1; justify-self: start; }
+  .qq-try-list li > .qq-status { margin-inline: 0; padding-inline-start: 0.75em; }
+}
+/* A phone with its keyboard open: only the words, the buttons and one line stand above the passages. The list and the rules are one scroll away.
+   It asks for the height and not for the focus, because a press takes the focus, and nothing may move under a press. */
+@container qq-try (max-height: 460px) {
+  .qq-try-top { max-height: 8.1rem; padding-block: var(--size-4-1) 0; }
+  .is-mobile .qq-try .qq-try-words { height: 44px; padding-block: 10px; border-radius: var(--radius-m); }
+  .qq-try-top > .qq-status { margin: 0.25em 0; }
+  .qq-try-top > .qq-try-status { height: 1.4em; -webkit-line-clamp: 1; }
+  .qq-try-top > .qq-send-actions { flex-wrap: nowrap; margin: 0.25em 0; }
+  .qq-try-top > .qq-send-actions button { height: auto; padding-inline: 0.75em; font-size: var(--font-ui-smaller); white-space: normal; }
+}
+.qq-try-rules > summary { width: fit-content; color: var(--text-muted); font-size: var(--font-ui-small); }
+.qq-try-rules textarea { width: 100%; }
+.qq-try-answer { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--size-4-4) var(--size-4-4); }
+.qq-try-answer .qq-view { border: 0; padding-inline: 0; margin-top: 0; }
+.qq-older { opacity: 0.5; }
+.qq-try-elsewhere { border-top: 1px solid var(--background-modifier-border); padding-top: 0.65em; }
+.qq-try-elsewhere li { overflow-wrap: anywhere; padding: 0.25em 0; }
+.qq-other-words { margin-top: 0.5em; }
+.is-phone .qq-try-top button { width: auto; }
+.is-mobile .qq-try-top button, .is-mobile .qq-try-top .qq-try-go, .is-mobile .qq-other-words button { min-height: 44px; }
+.is-mobile .qq-try textarea, .is-mobile .qq-try select { min-height: 44px; }
+.is-mobile .qq-below > summary, .is-mobile .qq-try .qq-details > summary, .is-mobile .qq-try-rules summary, .is-mobile .qq-try-elsewhere summary { padding-block: 12px; min-height: 44px; box-sizing: border-box; }
+/* Lines, folds and links have no ring of their own in Obsidian, or lose it with their shadow. */
+.qq-try :is(button, summary, a):focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 1px; border-radius: var(--radius-s); }
+/* Name and field below each other, or the fields go over the edge of a narrow window. */
+@media (max-width: 500px) {
+  .qq-ask .setting-item { display: block; }
+  .qq-ask .setting-item-control { margin-top: var(--size-4-2); justify-content: start; flex-wrap: wrap; }
+  .qq-ask :is(textarea, select) { width: 100%; min-width: 0; max-width: 100%; }
+}

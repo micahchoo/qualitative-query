@@ -17,7 +17,11 @@ export class NoteTexts {
 
   /** An editor tells what is typed only while the plugin listens. What was typed before that stands in the open views. */
   takeOpen(): void {
-    for (const { view } of this.app.workspace.getLeavesOfType("markdown")) if (view instanceof MarkdownView && view.file) this.typed(view.file.path, view.getViewData());
+    for (const { view } of this.app.workspace.getLeavesOfType("markdown")) if (view instanceof MarkdownView && view.file) {
+      this.typed(view.file.path, view.getViewData());
+      // Most of these are saved, and nobody typed in them. Such a text must not stand beside the next one that a sync writes.
+      void this.read(view.file).catch(() => undefined);
+    }
   }
 
   /** What an editor held last and Obsidian had not saved then. */

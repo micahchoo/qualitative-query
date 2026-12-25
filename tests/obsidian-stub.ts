@@ -1,8 +1,8 @@
 export async function requestUrl(): Promise<never> { throw new Error("requestUrl is unavailable in unit tests"); }
 export function parseYaml(value: string): Record<string, unknown> { return Object.fromEntries(value.split("\n").flatMap((line) => { const match = line.match(/^([\w-]+):\s*(.*)$/); return match ? [[match[1], match[2]]] : []; })); }
-export class Modal { containerEl = document.createElement("div"); contentEl = this.containerEl.appendChild(document.createElement("div")); constructor(public app?: unknown) {} close(): void {} }
+export class Modal { containerEl = document.createElement("div"); contentEl = this.containerEl.appendChild(document.createElement("div")); constructor(public app?: unknown) {} onOpen(): void {} onClose(): void {} open(): void { document.body.appendChild(this.containerEl); this.onOpen(); } close(): void { this.containerEl.remove(); this.onClose(); } }
 export class MarkdownView {}
-export class Notice { static shown: string[] = []; constructor(text: string) { Notice.shown.push(text); } }
+export class Notice { static shown: string[] = []; constructor(text: string | DocumentFragment) { Notice.shown.push(typeof text === "string" ? text : text.textContent ?? ""); if (typeof text !== "string") Notice.last = text.querySelector("button") ?? undefined; } static last?: HTMLElement; hide(): void {} }
 /** Text fields and buttons, as real elements, so a test can type in them. */
 export class Setting {
   readonly el: HTMLElement;
@@ -11,16 +11,14 @@ export class Setting {
   setDesc(): this { return this; }
   addButton(use: (button: unknown) => void): this {
     const buttonEl = this.el.appendChild(this.el.ownerDocument.createElement("button"));
-    const button = { buttonEl, setButtonText: (text: string) => { buttonEl.textContent = text; return button; }, setCta: () => button, setDisabled: () => button, onClick: (then: () => unknown) => { buttonEl.addEventListener("click", () => { void then(); }); return button; } };
+    const button = { buttonEl, setButtonText: (text: string) => { buttonEl.textContent = text; return button; }, setCta: () => button, setDisabled: (value: boolean) => { buttonEl.disabled = value; return button; }, onClick: (then: () => void) => { buttonEl.addEventListener("click", then); return button; } };
     use(button); return this;
   }
-  addTextArea(use: (text: unknown) => void): this {
-    const inputEl = this.el.appendChild(this.el.ownerDocument.createElement("textarea")), text = { inputEl, setPlaceholder: () => text, onChange: () => text };
-    use(text); return this;
-  }
-  addDropdown(use: (dropdown: unknown) => void): this { use({ selectEl: this.el.appendChild(this.el.ownerDocument.createElement("select")), addOption() {}, onChange() {} }); return this; }
-  addText(use: (text: unknown) => void): this {
-    const inputEl = this.el.appendChild(this.el.ownerDocument.createElement("input"));
+  addTextArea(use: (text: unknown) => void): this { return this.addField("textarea", use); }
+  addDropdown(use: (dropdown: unknown) => void): this { use({ selectEl: this.el.appendChild(this.el.ownerDocument.createElement("select")) }); return this; }
+  addText(use: (text: unknown) => void): this { return this.addField("input", use); }
+  private addField(tag: "input" | "textarea", use: (text: unknown) => void): this {
+    const inputEl = this.el.appendChild(this.el.ownerDocument.createElement(tag));
     const text = { inputEl, getValue: () => inputEl.value, setPlaceholder: () => text, setValue: (value: string) => { inputEl.value = value; return text; }, onChange: (then: (value: string) => void) => { inputEl.addEventListener("input", () => then(inputEl.value)); return text; } };
     use(text); return this;
   }
@@ -44,8 +42,21 @@ export class Component {
   addChild<T extends Component>(child: T): T { this.children.push(child); child.load(); return child; }
   removeChild<T extends Component>(child: T): T { this.children = this.children.filter(value => value !== child); child.unload(); return child; }
   register(fn: () => void): void { this.cleanups.push(fn); }
-  registerDomEvent(el: HTMLElement, type: string, fn: (event: Event) => void): void { el.addEventListener(type, fn); this.register(() => el.removeEventListener(type, fn)); }
+  registerDomEvent(el: HTMLElement, type: string, fn: (event: Event) => void, options?: { capture?: boolean }): void { el.addEventListener(type, fn, options); this.register(() => el.removeEventListener(type, fn, options)); }
 }
 export class MarkdownRenderChild extends Component { constructor(public containerEl: HTMLElement) { super(); } }
 export const MarkdownRenderer = { render: async (_app: unknown, text: string, el: HTMLElement): Promise<void> => { el.textContent = text; } };
 export function setIcon(el: HTMLElement, icon: string): void { el.dataset.icon = icon; }
+/** A tab that the plugin draws. The leaf of a test gives the app. */
+export class ItemView extends Component {
+  contentEl = document.createElement("div"); app: unknown;
+  constructor(public leaf: { app: unknown }) { super(); this.app = leaf.app; }
+  registerEvent(event?: { off?: () => void }): void { this.register(() => event?.off?.()); }
+  getState(): Record<string, unknown> { return {}; }
+  async setState(): Promise<void> {}
+  async onOpen(): Promise<void> {}
+  async onClose(): Promise<void> {}
+  /** As Obsidian opens and closes it. */
+  async open(): Promise<void> { document.body.appendChild(this.contentEl); this.load(); await this.onOpen(); }
+  async close(): Promise<void> { await this.onClose(); this.unload(); this.contentEl.remove(); }
+}

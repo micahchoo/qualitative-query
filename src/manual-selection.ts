@@ -159,6 +159,18 @@ export function updateChoices(text: string, spec: QuerySpec, edits: readonly Cho
   ]));
 }
 
+/** The end of a note that has the choices about this question, and none about others. */
+export function choicesFor(text: string, spec: QuerySpec): string {
+  const key = questionKey(spec);
+  return writeComments("", [], comments(text).flatMap(({ name, value: { gap: _gap, ...value } }) => value.key === key ? [{ name, value }] : []));
+}
+
+/** Whether two notes hold the same choices about this question. In what sequence passages were removed or included says nothing. */
+export function sameChoices(one: string, other: string, spec: QuerySpec): boolean {
+  const said = (text: string) => { const { included, removed, order } = readChoices(text, spec), sorted = (list: readonly object[]) => list.map(entry => JSON.stringify(entry)).sort(); return JSON.stringify([sorted(included), sorted(removed), order]); };
+  try { return one === other || said(one) === said(other); } catch { return false; }
+}
+
 /** The passages an order names, where they are now. */
 export async function placedIds(choices: Choices, blocksFor: (path: string) => Block[]): Promise<Set<string>> {
   const locate = locator(blocksFor), ids = new Set<string>();

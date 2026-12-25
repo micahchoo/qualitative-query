@@ -24,6 +24,8 @@ const MEANT = 3, APART_MS = 400;
  */
 export class SendRequest {
   private readonly closedEl: HTMLElement;
+  /** Only for a tried question whose words came from a private note. */
+  private readonly emptyButton?: HTMLElement;
   private readonly endEl: HTMLElement;
   /** Which passages Jev refused, so that the reader can find them and leave them out. */
   private readonly refusedList: HTMLElement;
@@ -48,8 +50,9 @@ export class SendRequest {
   private refusals = 0;
   private refusedAt = -Infinity;
 
-  constructor(owner: Component, parent: HTMLElement, button: MakeButton, private readonly check: (offer: Offer, passages: number) => boolean) {
+  constructor(owner: Component, parent: HTMLElement, button: MakeButton, private readonly check: (offer: Offer, passages: number) => boolean, /** What else a reader of a tried question must know before a press. There the passages come first, and the reader unfolds this. */ private readonly about = "", /** Go on with nothing of the note that the words came from. */ empty?: () => void) {
     this.closedEl = parent.createEl("p", { cls: "qq-send-note" });
+    if (empty) { this.emptyButton = button(parent, "start-empty", "Start with empty fields", () => empty()); this.emptyButton.hidden = true; }
     this.endEl = parent.createEl("p", { cls: "qq-send-note" });
     this.refusedList = parent.createEl("ul", { cls: "qq-send-note" });
     this.el = parent.createEl("details", { cls: "qq-send" });
@@ -65,6 +68,7 @@ export class SendRequest {
     this.rest = this.el.createEl("p", { cls: "qq-status" });
     this.button = button(this.el.createDiv({ cls: "qq-send-actions" }), "send", "", event => this.press(event.detail > 0));
     this.button.addClass("mod-cta");
+    if (about) this.el.createEl("p", { cls: "qq-status", text: about });
     // Under the button, so that saying why a press did not count does not move it.
     this.refusedEl = this.el.createEl("p", { cls: "qq-send-note", attr: { role: "status" } });
     this.refusedEl.hidden = true;
@@ -79,8 +83,9 @@ export class SendRequest {
     const running = report?.over === false, before = this.offer;
     this.offer = running ? undefined : offer;
     const refused = report?.over ? offer?.passages.filter(({ key, alone }) => alone && report.refused.some(passage => passage.key === key)) ?? [] : [];
-    this.closedEl.setText(closed ? `Jev cannot check this question, because ${closed.why}. Nothing of it is sent. To check it, ${closed.marked ? "take that note out of the question, or remove the mark" : "change those words, or write private: false in the properties of the note that has them"}. The local matches are below.` : "");
+    this.closedEl.setText(closed ? `Jev cannot check this question, because ${closed.why}. Nothing of it is sent. ${closed.forGood ? "That stays so, whatever happens to that note now. To ask Jev, start with empty fields: then nothing of that note is left" : `To check it, ${closed.origin ? "remove the mark in that note, or bring the note back. Or start with empty fields: then nothing of it is left" : closed.marked ? "take that note out of the question, or remove the mark" : "change those words, or write private: false in the properties of the note that has them"}`}. The local matches are below.` : "");
     this.closedEl.hidden = !closed;
+    if (this.emptyButton) this.emptyButton.hidden = !closed?.origin;
     this.endEl.setText(!closed && report?.over && (stats?.unjudged || report.changed || report.kept || report.held) ? ending(report, underWay, refused.length) : "");
     this.endEl.hidden = !this.endEl.textContent;
     this.refusedList.hidden = !refused.length;
@@ -89,7 +94,7 @@ export class SendRequest {
     if (refused.length > NAMED) this.refusedList.createEl("li", { text: `and ${passages(refused.length - NAMED)} more` });
     if (running) this.typed = false;
     if (!this.offer) { this.el.hidden = true; this.look(); return; }
-    if (this.el.hidden) { this.el.hidden = false; this.el.open = !stats?.checked && !report; this.refuse(""); }
+    if (this.el.hidden) { this.el.hidden = false; if (!this.about) this.el.open = !stats?.checked && !report; this.refuse(""); }
     else if (before && !same(before, this.offer)) { this.changedAt = performance.now(); this.refusals = 0; }
     const unjudged = stats?.unjudged ?? this.offer.passages.length, changed = stats?.changed ?? 0;
     this.summary.setText(`${changed === unjudged ? `${passages(changed)} changed since Jev read ${changed === 1 ? "it" : "them"}` : `${passages(unjudged)} not judged by Jev${changed ? `, ${changed.toLocaleString()} of them changed since it read them` : ""}`}${this.el.open ? "" : " · Check more"}`);

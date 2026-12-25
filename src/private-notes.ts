@@ -1,6 +1,7 @@
 import { TFile, type App, type CachedMetadata } from "obsidian";
 import { HeldBack } from "./held-back";
 import type { NoteTexts } from "./note-texts";
+import { Origins, type Origin } from "./origins";
 import type { Offer, QuerySpec } from "./types";
 
 /**
@@ -86,6 +87,12 @@ export function beforeMark(text: string): string[] {
   return [without(/\s*[#\uFF03\uFE5F][\p{L}\p{N}\p{M}\p{S}\p{Cf}/_-]*/gu), without(/[#\uFF03\uFE5F][\p{L}\p{N}\p{M}\p{S}\p{Cf}/_-]*\s*/gu)].filter(before => before !== text);
 }
 
+/** What stands in the note without its properties and without the mark. Taking the mark away changes none of it. */
+function linesOf(path: string, text: string): string[] {
+  const lines = isCanvas(path) ? text.split("\n").filter(line => !holdsWord(line)).map(line => line.replace(/,\s*$/, "")) : text.replace(CLOSED, "").split(/\r\n?|\n/).map(line => line.replace(TAGS, tag => holdsWord(tag) ? "" : tag));
+  return lines.map(line => line.replace(/\s+/g, " ").trim()).filter(Boolean);
+}
+
 /** What Obsidian itself reads in the note. It can add privacy, and never takes it away: it can be behind, or fail on broken properties. */
 function seenByObsidian(cache: CachedMetadata | null | undefined): string | undefined {
   const tag = cache?.tags?.find(({ tag }) => holdsWord(tag))?.tag;
@@ -125,7 +132,18 @@ export interface Kept {
   why: string;
   /** Its own note has the mark: the promise. Otherwise it is held back, because it links to a private note or repeats one. */
   marked: boolean;
+  /** The words of a tried question came from a private note, or nobody can tell whether it is private. */
+  origin?: boolean;
+  /** That note went away, or can be another one by now. Nothing that happens to it opens the words again. */
+  forGood?: boolean;
 }
+
+/** A note that asks a question, or the note that a question which is only tried would be saved in. */
+export type Asker = string | { path: string; text: string; /** The note that its words came from. */ from?: Origin };
+/** A view asks this question now, in the form `askedKey` gives. */
+export interface Asking { question: string; asker: Asker }
+/** A note that was read for the words that came from it. `turn` is what the origin knew when the look began. */
+interface OriginLook { origin: Origin; turn: number; path: string; vanished: boolean }
 
 interface Facts { file: TFile; mtime: number; typed?: string; stale?: true; mark?: string; /** What Obsidian showed then. */ seen?: string; /** It says that it is not private. */ open?: boolean }
 
@@ -140,6 +158,7 @@ export class PrivateNotes {
   /** Notes that are being marked now, until the mark is written. */
   private readonly marking = new Set<string>();
   private readonly held: HeldBack;
+  readonly origins = new Origins(origin => this.origin(origin));
   private turn: Promise<void> = Promise.resolve();
   private waiting?: Promise<void>;
 
@@ -224,25 +243,72 @@ export class PrivateNotes {
     return undefined;
   }
 
+  /** Why the words that came from this note may not go. When nobody can tell whether it is private, they stay. */
+  async origin(origin: Origin): Promise<string | undefined> {
+    for (;;) {
+      const texts = new Map<string, string[]>(), look = await this.lookAt(origin, texts);
+      if (look.turn === origin.turn) return this.cameFrom(look, texts);
+    }
+  }
+  /** An editor holds this now. */
+  typed(path: string, text: string): void { this.origins.typed(path, () => markOf(path, text) !== undefined); }
+  private async lookAt(origin: Origin, texts: Map<string, string[]>): Promise<OriginLook> {
+    const { turn, path } = origin, { vault } = this.app;
+    let vanished = false;
+    // A note that a sync takes away can be gone from the disk before Obsidian says so. That is not a note that cannot be read.
+    try { await this.gather(path, texts); } catch { try { vanished = !await vault.adapter.exists(path); } catch { /* Then it counts as there. */ } }
+    return { origin, turn, path, vanished };
+  }
+  private cameFrom({ origin, turn, path, vanished }: OriginLook, texts: Map<string, string[]>, mark?: string): string | undefined {
+    const began = `it began with the question in ${path}`;
+    if (origin.ended === "nameless") return "it began with the question in another note, and this tab does not know any more in which one";
+    if (vanished || !(this.app.vault.getAbstractFileByPath(path) instanceof TFile)) return `${began}, and that note is not there now, so nobody can tell whether it is private`;
+    const why = this.closedNow(path, texts, mark);
+    this.origins.found(origin, turn, !why, texts.get(path)?.flatMap(text => linesOf(path, text)));
+    const { ended } = origin;
+    if (why) return `${began}, ${why}`;
+    return ended && `${began}, which was private, or could not be read, ${ended === "gone" ? "and then went away" : ended === "replaced" ? "and then more of it changed than the mark" : "when this tab was here last"}. Nobody can tell whether the note there now is the same one`;
+  }
+  private closedNow(path: string, texts: Map<string, string[]>, mark?: string): string | undefined {
+    const file = this.app.vault.getAbstractFileByPath(path), read = texts.get(path);
+    if (!read || !(file instanceof TFile)) return "and that note could not be read, so nobody can tell whether it is private";
+    if (!isNote(path)) { const why = this.otherFile(path, texts); return why && `which ${why}`; }
+    const why = this.marking.has(path) ? "you marked the note just now" : read.map(text => markOf(path, text)).find(Boolean) ?? this.seen(file) ?? mark;
+    return why && `which is private: ${why}`;
+  }
+
   /** Why nothing of a question may go: the note that asks it, its words, its rules, or its context. `from` are the notes that ask it. */
-  async question({ question, criteria, contextPaths }: Pick<QuerySpec, "question" | "criteria" | "contextPaths">, context: string, from: string[]): Promise<Kept | undefined> {
+  async question({ question, criteria, contextPaths }: Pick<QuerySpec, "question" | "criteria" | "contextPaths">, context: string, askers: Asker[]): Promise<Kept | undefined> {
+    const from = askers.filter(asker => typeof asker === "string"), tried = askers.filter(asker => typeof asker !== "string");
     const roleOf = (path: string) => isCanvas(path) ? "its context canvas" : "its context note";
     const notes: Array<[string, string]> = [...from.map((path): [string, string] => [path, "the note that asks it"]), ...contextPaths.map(path => path.split("#")[0]).map((path): [string, string] => [path, roleOf(path)])];
     const texts = new Map<string, string[]>();
     for (const [path, role] of notes) try { await this.gather(path, texts); } catch { return { why: `${role}, ${path}, could not be read, and it can be private`, marked: true }; }
-    await this.look();
+    let began = new Map<string, string[]>();
+    const origins = tried.flatMap(({ from }) => from === undefined ? [] : [from]);
+    let looks: OriginLook[];
+    do {
+      const read = new Map<string, string[]>();
+      looks = [];
+      for (const origin of origins) looks.push(await this.lookAt(origin, read));
+      // Before any answer: whoever asks this relies on it for the passages too.
+      await this.look();
+      began = read;
+    } while (looks.some(({ origin, turn }) => origin.turn !== turn));
+    for (const { path, text } of tried) { const why = markOf(path, text); if (why) return { why: `the note that it would be saved in, ${path}, is private: ${why}`, marked: true }; }
+    for (const look of looks) { const why = this.cameFrom(look, began, this.facts.get(look.path)?.mark); if (why) return { why, marked: true, origin: true, forGood: look.origin.ended !== undefined }; }
     for (const [path, role] of notes) {
       const other = texts.has(path) && !isNote(path), why = other ? this.otherFile(path, texts) : this.why(path, texts.get(path));
       if (why) return { why: `${role}, ${path}, ${other ? why : `is private: ${why}`}`, marked: true };
     }
-    const words = [question, criteria.instructions, criteria.true, criteria.false].filter(Boolean).join("\n"), asked = this.shown(words, from[0] ?? "");
+    const words = [question, criteria.instructions, criteria.true, criteria.false].filter(Boolean).join("\n"), asked = this.shown(words, from[0] ?? tried[0]?.path ?? "");
     if (asked) return { why: `its text ${asked}`, marked: false };
     for (const path of contextPaths) { const shown = this.shown(context, path.split("#")[0]); if (shown) return { why: `its context ${shown}`, marked: false }; }
     return undefined;
   }
 
-  /** The same for an offer, just before a request. */
-  offer(offer: Offer, from: string[]): Promise<Kept | undefined> { return this.question(offer.asked, offer.context, from); }
+  /** The same for an offer, just before a request. Without an asker nobody knows where its words came from. */
+  async offer(offer: Offer, from: Asker[]): Promise<Kept | undefined> { return from.length ? this.question(offer.asked, offer.context, from) : { why: "no open note or tab asks it now", marked: true }; }
 
   /** Write the mark in a note. From the press on, nothing of it goes. Returns why the note is private now. */
   async mark(file: TFile, write: (update: (text: string) => string) => Promise<unknown>): Promise<string> {

@@ -1,7 +1,7 @@
 import { parseMarkdown } from "./markdown";
 import { ANSWER_SECONDS, inRequests, JevBusy, JevRefused, type JevClient } from "./jev";
 import { modelText } from "./score-identity";
-import type { Kept } from "./private-notes";
+import type { Asker, Asking, Kept } from "./private-notes";
 import type { Offer, OfferedPassage, Score } from "./types";
 
 /**
@@ -20,12 +20,12 @@ const MAX_ANSWERS = 10_000;
 
 /** The notes as they are now, with what is typed and not saved yet. Read just before every request. */
 export interface Now {
-  /** The questions that open views ask, in the form `askedKey` gives. */
-  asked(): Promise<Array<string | undefined>>;
+  /** What each open view asks now. */
+  asked(): Promise<Array<Asking | undefined>>;
   /** Undefined while an editor holds something else than the saved note. */
   context(paths: string[]): Promise<string | undefined>;
-  /** Why nothing of this offer may go: a part of the question is private now. Looks at every note that changed, so ask it first. */
-  closed(offer: Offer): Promise<Kept | undefined>;
+  /** Why nothing of this offer may go: a part of the question is private now. `askers`: all who ask it now. Looks at every note that changed, so ask it first. */
+  closed(offer: Offer, askers: Asker[]): Promise<Kept | undefined>;
   /** Why this passage may not go, in a note that reads like this. Right only directly after `closed`. */
   kept(passage: OfferedPassage, texts: string[]): Kept | undefined;
   /** Whether this note, which reads like this, still is where the question looks. */
@@ -220,13 +220,16 @@ export class Checks {
 
   private async whatChanged(offer: Offer): Promise<string | undefined> {
     const { question, asked, context } = offer;
-    const isAsked = async () => (await this.now.asked()).includes(question);
-    if (!await isAsked()) {
+    // Who asks this now decides both: whether it may go on, and which notes its words came from.
+    const whoAsks = async () => (await this.now.asked()).flatMap(asking => asking?.question === question ? [asking.asker] : []);
+    let askers = await whoAsks();
+    if (!askers.length) {
       await new Promise(resolve => { window.setTimeout(resolve, REDRAW_MS); });
-      if (!await isAsked()) return "The question changed or was closed.";
+      askers = await whoAsks();
+      if (!askers.length) return "The question changed or was closed.";
     }
     try {
-      const closed = await this.now.closed(offer);
+      const closed = await this.now.closed(offer, askers);
       if (closed) return `Jev cannot check this question, because ${closed.why}.`;
       return await this.now.context(asked.contextPaths) === context ? undefined : "A context note changed.";
     }

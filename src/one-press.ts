@@ -112,7 +112,8 @@ export function onePress(root: HTMLElement, { untimely, paced }: { untimely?: (e
 export class Arrivals {
   private readonly cameAt = new Map<string, number>();
   private last?: { origin: DOMRect; places: Map<string, DOMRect> };
-  constructor(private readonly root: HTMLElement) {}
+  /** `within`: the part of `root` whose controls are watched. What the rest of `root` moves, moved. */
+  constructor(private readonly root: HTMLElement, private readonly within = root) {}
 
   /** Do this, and see what it moved. */
   during(change: () => void): void {
@@ -149,7 +150,7 @@ export class Arrivals {
   /** A passage and an action, not an element: a passage that is drawn again is the same one. */
   private *named(): Generator<[string, HTMLElement]> {
     const count = new Map<string, number>();
-    for (const el of Array.from(this.root.querySelectorAll<HTMLElement>(CONTROL))) {
+    for (const el of Array.from(this.within.querySelectorAll<HTMLElement>(CONTROL))) {
       const row = el.closest<HTMLElement>("[data-qq-row], [data-qq-undo]")?.dataset;
       const name = `${row?.qqRow ?? ""}\u0000${row?.qqUndo ?? ""}\u0000${el.dataset.qqAction ?? (el.tagName === "SUMMARY" ? "" : el.textContent)}`, nth = count.get(name) ?? 0;
       count.set(name, nth + 1);

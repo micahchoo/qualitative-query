@@ -22,3 +22,8 @@ it("knows what was typed before the plugin was switched on", async () => {
   const texts = new NoteTexts({ vault: { cachedRead: async () => "Saved.\n" }, workspace: { getLeavesOfType: () => [view("A.md", "#private\n\nSaved.\n"), view("B.md", "Saved.\r\n"), { view: {} }] } } as unknown as App);
   texts.takeOpen(); expect(texts.unsaved("A.md")).toContain("#private"); expect(await texts.read(note)).toHaveLength(2); expect(await texts.read({ path: "B.md" } as TFile)).toEqual(["Saved.\n"]);
 });
+it("does not hold the text that an open view had at the start, when nobody typed in it", async () => {
+  const view = { view: Object.assign(Object.create(MarkdownView.prototype), { file: { path: "A.md" }, getViewData: () => "Saved.\n" }) }, disk = { text: "Saved.\n" };
+  const texts = new NoteTexts({ vault: { cachedRead: async () => disk.text }, workspace: { getLeavesOfType: () => [view] } } as unknown as App); texts.takeOpen(); await Promise.resolve(); await Promise.resolve();
+  disk.text = "From a sync.\n"; expect(await texts.read(note)).toEqual(["From a sync.\n"]);
+});

@@ -1,6 +1,6 @@
 import type { Checks } from "./check";
 import { readContext, span, type ContextReader } from "./context";
-import { beforeMark, type Kept, type PrivateNotes } from "./private-notes";
+import { beforeMark, type Asker, type Kept, type PrivateNotes } from "./private-notes";
 import { MAX_CANDIDATES, MAX_CONTEXT_CHARS } from "./limits";
 import { displayText } from "./markdown";
 import type { RetrievalResult } from "./retrieval";
@@ -59,7 +59,7 @@ export class QueryEngine {
   ) {}
 
   /** `from` is the note that asks: a question in a private note is private. */
-  async run(spec: QuerySpec, candidateLimit: number, limit: number, threshold: number, signal?: AbortSignal, placed: ReadonlySet<string> = new Set(), from?: string): Promise<QueryResult> {
+  async run(spec: QuerySpec, candidateLimit: number, limit: number, threshold: number, signal?: AbortSignal, placed: ReadonlySet<string> = new Set(), from?: Asker): Promise<QueryResult> {
     checkSignal(signal);
     const { jev } = this, corpus = this.getBlocks(), windowLimit = Math.min(MAX_CANDIDATES, Math.max(1, candidateLimit));
     let context: string, oldContext: string;

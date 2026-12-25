@@ -2,7 +2,7 @@ import {describe,it,expect} from 'vitest';
 import {planBlockIds, PendingSave} from '../src/bake';
 import {safeTitle} from '../src/notes';
 import {parseMarkdown} from '../src/markdown';
-import {queryMarkdown,PRESETS} from '../src/builder';
+import {newWording,noteOf,PRESETS} from '../src/wording';
 import {parseQuery} from '../src/query';
 
 describe('baked source references',()=>{
@@ -43,14 +43,14 @@ describe('baked source references',()=>{
 describe('query builder templates',()=>{
  it('creates parseable queries for every preset with explicit defaults',()=>{
   for(const preset of Object.keys(PRESETS)){
-   const text=queryMarkdown('How do we live?',preset,'','');
+   const text=noteOf(newWording({question:'How do we live?',lookFor:preset}));
    const q=parseQuery('Queries/test.md',text,'Queries');
    expect(q.question).toBe('How do we live?');expect(q.limit).toBe(6);expect(q.threshold).toBe(.5);
    expect(q.contextPaths).toEqual([]);expect(q.criteria.true).toBe(PRESETS[preset].yes);
   }
  });
  it('prevents multiline fields injecting query settings and sanitizes filenames',()=>{
-  const text=queryMarkdown('Question?','relevant','Evidence\nlimit: 100','Mention only');
+  const text=noteOf(newWording({question:'Question?',include:'Evidence\nlimit: 100',exclude:'Mention only'}));
   expect(parseQuery('Queries/test.md',text,'Queries').limit).toBe(6);
   expect(safeTitle('../a/#b^c?')).not.toMatch(/[\/#^?]/);
  });

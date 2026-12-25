@@ -22,6 +22,7 @@ Object.assign(page.HTMLElement.prototype, {
   setText(text) { this.textContent = text; },
   addClass(...names) { this.classList.add(...names); },
   removeClass(...names) { this.classList.remove(...names); },
+  toggleClass(name, on) { this.classList.toggle(name, on); },
   scrollIntoView() {},
 });
 const mount = () => page.document.body.appendChild(make('div'));
@@ -59,12 +60,13 @@ class Plugin extends Component {
   registerInterval(id){this.register(()=>clearInterval(id));}
   addSettingTab(){}
   addCommand(){}
+  registerView(){}
   addRibbonIcon(){return {addEventListener(){},removeEventListener(){}}}
 }
 class MarkdownView {}
 const requests=[];
 let allowRequests=false;
-const obsidian={Modal:class{},Plugin,Component,MarkdownRenderChild,TFile,TFolder:class{},getAllTags:()=>[],MarkdownView,PluginSettingTab:class{},Setting:class{},Notice:class{},normalizePath:p=>p.replace(/\\/g,'/'),setIcon(){},MarkdownRenderer:{render:async(app,text,el)=>{el.createDiv({text});}},requestUrl:async(options)=>{
+const obsidian={Modal:class{},ItemView:class extends Component{},Plugin,Component,MarkdownRenderChild,TFile,TFolder:class{},getAllTags:()=>[],MarkdownView,PluginSettingTab:class{},Setting:class{},Notice:class{},normalizePath:p=>p.replace(/\\/g,'/'),setIcon(){},MarkdownRenderer:{render:async(app,text,el)=>{el.createDiv({text});}},requestUrl:async(options)=>{
   assert.ok(allowRequests,'Unexpected network call without credentials');
   requests.push(options);
   const body=JSON.parse(options.body); const answers={};
