@@ -43,6 +43,10 @@ describe("changing a saved selection", () => {
     expect(rest(edit(`Before\n\nPrivate:\n\n${E("a")}\n\nAfter\n\n${REC}\n`, [["qq-a 0", { kind: "out" }]]))).toBe("Before\n\nAfter\n\nREC\n");
     expect(rest(edit(`Private:\nmine\n\n${E("a")}\n\nAfter\n\n${REC}\n`, [["qq-a 0", { kind: "out" }]]))).toBe("Private:\nmine\n\nAfter\n\nREC\n");
   });
+  it("does not take out a passage that has a block ID of the person under it, because the ID would name the text above", () => {
+    for (const id of ["^mine", " ^mine "]) { const text = `Before\n\n${E("a")}\n\n${id}\n\nAfter\n\n${REC}\n`; expect(readSaved(text).slots).toMatchObject([{ named: "mine", own: false }]); expect(() => edit(text, [["qq-a 0", { kind: "out" }]])).toThrow("^mine"); }
+    expect(readSaved(`${E("a")}\n\nMine ^mine\n`).slots[0].named).toBeUndefined();
+  });
   it("replaces the last passage by a new one in one write", () => { expect(rest(edit(`${HEAD}${E("a")}\n\n${E("b")}\n\n${REC}\n`, [["qq-b 0", { kind: "out" }]], [E("c"), E("d")]))).toBe(`${HEAD}${E("a")}\n\n${E("c")}\n\n${E("d")}\n\nREC\n`); });
   it("replaces all passages", () => { expect(rest(edit(`${HEAD}${E("a")}\n\nMine\n\n${E("b")}\n\n${REC}\n`, [["qq-a 0", { kind: "out" }], ["qq-b 0", { kind: "out" }]], [E("c")]))).toBe(`${HEAD}Mine\n\n${E("c")}\n\nREC\n`); });
   it("adds to a note without a passage, before the record", () => { expect(rest(edit(`${HEAD}Mine\n\n${REC}\n`, [], [E("c")]))).toBe(`${HEAD}Mine\n\n${E("c")}\n\nREC\n`); });
@@ -62,11 +66,11 @@ describe("changing a saved selection", () => {
   it("keeps Windows line ends", () => { const next = edit(`${HEAD}${E("a")}\n\nMine\n\n${REC}\n`.replace(/\n/g, "\r\n"), [], [E("c")]); expect(next.replace(/\r\n/g, "")).not.toMatch(/[\r\n]/); expect(next).toContain(`Mine\r\n\r\n${E("c")}\r\n\r\n<!--`); });
 });
 
-it("never loses, moves or changes a line of the person, in random notes", () => {
-  let seed = 7;
+it.each([7, 11, 29, 53, 97, 131])("never loses, moves or changes a line of the person, in random notes: %i", from => {
+  let seed = from;
   const dice = (of: number) => (seed = (seed * 48271) % 2147483647) % of;
   const own = ["Mine %", "- item %", "> quote %", "## Heading %", "---", "```\ncode %\n```", "%% note % %%", "$$\nx_%\n$$", "text %\nmore", `see ${E("a")} %`, "| a | % |\n| - | - |", "1. one %", "Private: %", "    indented %", "<!-- % -->", "Title %\n==="];
-  for (let run = 0; run < 3000; run++) {
+  for (let run = 0; run < 500; run++) {
     const eol = dice(4) ? "\n" : "\r\n", parts: string[] = dice(3) ? [HEAD.trimEnd()] : [], count = dice(9);
     for (let i = 0; i < count; i++) parts.push(dice(2) ? `${dice(4) ? "" : "Not judged by Jev:\n\n"}${E("abcd"[dice(4)])}` : own[dice(own.length)].replace("%", `w${run}-${i}`));
     if (dice(3)) parts.push(REC);

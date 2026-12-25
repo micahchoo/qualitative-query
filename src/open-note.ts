@@ -51,6 +51,19 @@ export function difference(before: string, after: string): Change[] {
 /** Put one stretch of words in a note that can be open. */
 export const insertInNote = (app: App, file: TFile, update: (text: string) => string): Promise<void> => changeInNote(app, file, text => difference(text, update(text)));
 
+/** Obsidian needs a moment to see what another program wrote. After this many tries in a row, something goes on writing. */
+const SEEN_MS = 25, SEEN_TRIES = 20, WRITE_TRIES = 6;
+const pause = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms));
+const plain = (text: string): string => text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+/** Whether the file on the disk is the one that Obsidian read or wrote last. If it is not, a save of an editor writes over the lines of another program. */
+async function isAsKnown(app: App, file: TFile): Promise<boolean> {
+  const stat = await app.vault.adapter.stat(file.path);
+  return stat !== null && stat.mtime === file.stat.mtime && stat.size === file.stat.size;
+}
+async function outsideSeen(app: App, file: TFile): Promise<void> {
+  for (let i = 0; i < SEEN_TRIES && !await isAsKnown(app, file); i++) await pause(SEEN_MS);
+}
+
 /**
  * Change some stretches of a note that can be open, in one step that Undo takes back.
  *
@@ -59,21 +72,59 @@ export const insertInNote = (app: App, file: TFile, update: (text: string) => st
  * merged the file into the other one, and those letters stood there twice. So all panes first get to the same words,
  * and from then on nothing waits: one is changed, the others are told, and all are saved in one step.
  *
- * `plan` gets the words as they are at that moment. If it throws, nothing is written.
+ * Until 0.11.0 this did not look at the disk. A sync that wrote just before the save lost its line, because the
+ * editor did not have it yet. So the editor first gets to the words of the disk, and the disk is read once more
+ * directly before the save. If it says something else by then, the change goes out of the editor again, and all of this begins anew.
+ *
+ * `plan` gets the words as they are at that moment, and can be asked again. If it throws, nothing is written.
  */
 export async function changeInNote(app: App, file: TFile, plan: (text: string) => Change[]): Promise<void> {
-  if (!editorsOf(app, file).length) {
-    for (const view of panesOf(app, file)) await view.save();
-    await app.vault.process(file, text => applied(text, plan(text)));
-    return;
+  for (let i = 0; i < WRITE_TRIES; i++) if (await changeOnce(app, file, plan)) return;
+  throw new Error("Another program is writing in this note at this moment, so nothing was written. Try again.");
+}
+
+/** False when the note was written from outside meanwhile. Then nothing of the change is left in it. */
+async function changeOnce(app: App, file: TFile, plan: (text: string) => Change[]): Promise<boolean> {
+  await outsideSeen(app, file);
+  const inFile = async () => { await app.vault.process(file, text => applied(text, plan(text))); return true; };
+  for (let i = 0; i < ALIKE_TRIES && !alike(editorsOf(app, file)); i++) await pause(ALIKE_MS);
+  const open = panesOf(app, file), same = alike(editorsOf(app, file)), ahead = async () => { const disk = plain(await app.vault.read(file)); return open.some(view => plain(view.getViewData()) !== disk); };
+  if (same && open.length && await ahead()) {
+    // A person typed since the last save, or Obsidian has not merged the file yet. Only the first may be saved.
+    if (!await isAsKnown(app, file)) return false;
+    await Promise.all(open.map(view => view.save()));
+    // Obsidian passes over what is written from outside while it saves. The file has those lines, and the editor follows it.
+    if (await ahead()) return inFile();
   }
-  for (let i = 0; i < ALIKE_TRIES && !alike(editorsOf(app, file)); i++) await new Promise(resolve => window.setTimeout(resolve, ALIKE_MS));
   const views = editorsOf(app, file), [typing] = views;
-  // Closed while this waited.
-  if (!typing) return changeInNote(app, file, plan);
-  const same = alike(views), { editor } = typing, changes = plan(editor.getValue());
-  if (changes.length) editor.transaction({ changes: changes.map(({ from, to, text }) => ({ from: editor.offsetToPos(from), to: editor.offsetToPos(to), text })) });
-  // Not when one of them still has words of its own: they would be gone.
-  if (same && views.length > 1) app.workspace.trigger("quick-preview", file, editor.getValue());
-  await Promise.all(views.map(view => view.save()));
+  if (!typing) return inFile();
+  const { editor } = typing, before = editor.getValue(), disk = await app.vault.read(file);
+  // Something was typed, closed or opened while this waited.
+  if (typing.file !== file || editor.getValue() !== before || (same && plain(disk) !== plain(before))) return false;
+  const changes = plan(before);
+  if (!changes.length) return true;
+  const put = (changes: readonly Change[]) => {
+    const told = alike(editorsOf(app, file));
+    editor.transaction({ changes: changes.map(({ from, to, text }) => ({ from: editor.offsetToPos(from), to: editor.offsetToPos(to), text })) });
+    // Not when one of them still has words of its own: they would be gone.
+    if (told && views.length > 1) app.workspace.trigger("quick-preview", file, editor.getValue());
+  };
+  put(changes);
+  const after = editor.getValue(), known = await isAsKnown(app, file), now = await app.vault.read(file);
+  // Another save of this editor can have been quicker. Then the change is on the disk already.
+  if ((known && now === disk) || [after, editor.getValue()].some(text => plain(text) === plain(now))) { await Promise.all(views.map(view => view.save())); return true; }
+  if (typing.file === file) put(takenBack(changes, before, after, editor.getValue()));
+  return false;
+}
+
+/** The changes that take `changes` out again. What a person typed since `after` stays. */
+export function takenBack(changes: readonly Change[], before: string, after: string, now: string): Change[] {
+  const [typed] = difference(after, now), by = now.length - after.length;
+  let moved = 0;
+  return changes.flatMap(({ from, to, text }) => {
+    const start = from + moved, end = start + text.length, back = before.slice(from, to);
+    moved += text.length - (to - from);
+    if (!typed || end <= typed.from) return [{ from: start, to: end, text: back }];
+    return start >= typed.to ? [{ from: start + by, to: end + by, text: back }] : [];
+  });
 }

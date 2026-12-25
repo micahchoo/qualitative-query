@@ -1,5 +1,7 @@
 import { Modal, type App, type TFile } from "obsidian";
 import { onePress } from "./one-press";
+import { openFolds, showWords } from "./passage-words";
+import { ListedNotes } from "./went-private";
 import { compare, takeBack, write, type ActName, type Comparison, type Kind, type RefreshHost, type Row, type Written } from "./refresh";
 
 const GROUPS: ReadonlyArray<{ kind: Kind; title: string; about?: string; folded?: true }> = [
@@ -12,8 +14,6 @@ const GROUPS: ReadonlyArray<{ kind: Kind; title: string; about?: string; folded?
   { kind: "own", title: "In your own words", folded: true },
   { kind: "same", title: "The same", folded: true },
 ];
-/** A longer passage is folded behind its beginning. */
-const LONG = 280;
 let ids = 0;
 const count = (of: number, one: string, more = `${one}s`): string => `${of} ${of === 1 ? one : more}`;
 const said = ({ added, out, other }: Written): string => `Written: ${[added && `${added} added`, out && `${out} taken out`, other && `${other} changed`].filter(Boolean).join(", ")}.`;
@@ -28,6 +28,7 @@ export class RefreshDialog extends Modal {
   private readonly closing = new AbortController();
   private busy = false;
   private letGo?: () => void;
+  private listed!: ListedNotes;
   private status!: HTMLElement;
   private list!: HTMLElement;
   private writeButton!: HTMLButtonElement;
@@ -54,10 +55,17 @@ export class RefreshDialog extends Modal {
     this.backButton = button("Undo the last write", () => { void this.takeBack(); });
     button("Open the note", () => { this.close(); this.openNote(this.saved); });
     this.buttons();
-    void this.work("Comparing with the question…", async () => { this.show(await this.look()); this.say(this.summary()); });
+    this.listed = new ListedNotes(this.app, this.host.privacy, () => this.hide());
+    void this.work("Comparing with the question…", async () => { await this.show(await this.look()); this.say(this.summary()); });
   }
 
-  onClose(): void { this.closing.abort(); this.letGo?.(); this.contentEl.empty(); }
+  onClose(): void { this.closing.abort(); this.letGo?.(); this.listed.stop(); this.contentEl.empty(); }
+
+  /** A note became private while its words stood here. */
+  private hide(): void {
+    const { seen } = this, rows = seen && this.listed.hide(seen.rows);
+    if (seen && rows && !this.closing.signal.aborted && rows.some((row, i) => row !== seen.rows[i])) this.draw(seen, rows);
+  }
 
   private look(): Promise<Comparison> { return compare(this.host, this.saved, this.closing.signal); }
   private say(text: string): void { this.status.setText(text); }
@@ -76,12 +84,12 @@ export class RefreshDialog extends Modal {
     return this.work("Writing…", async () => {
       if (!seen || !chosen.size) return;
       const done = await write(this.host, this.saved, seen, chosen, this.closing.signal);
-      if (!("file" in done)) { this.show(done); this.say("Your notes changed while you were choosing. Nothing was written. Look at the list again, then select Write."); return; }
+      if (!("file" in done)) { await this.show(done); this.say("Your notes changed while you were choosing. Nothing was written. Look at the list again, then select Write."); return; }
       writes.set(this.saved, done);
       this.chosen.clear();
       if (this.closing.signal.aborted) return;
       this.say(said(done));
-      this.show(await this.look());
+      await this.show(await this.look());
       this.say(said(done));
     });
   }
@@ -92,7 +100,7 @@ export class RefreshDialog extends Modal {
       if (!last) return;
       await takeBack(this.host, last);
       writes.delete(this.saved); this.chosen.clear();
-      this.show(await this.look());
+      await this.show(await this.look());
       this.say("The note is as it was before the last write.");
     });
   }
@@ -123,12 +131,19 @@ export class RefreshDialog extends Modal {
     return parts.length ? `${parts.join(", ")}. ${of("same")} the same.` : `Nothing would change. ${count(of("same"), "passage is", "passages are")} the same.`;
   }
 
-  private show(seen: Comparison): void {
+  private async show(seen: Comparison): Promise<void> {
+    const rows = await this.listed.ask(seen.rows);
+    this.closing.signal.throwIfAborted();
+    this.draw(seen, rows);
+  }
+  /** `rows`: those of `now`, and some are hidden since. What was chosen about their words was chosen about an open note, so such a row says something else now. */
+  private draw(now: Comparison, rows: Row[]): void {
+    const seen: Comparison = { ...now, rows: rows.map((row, i) => row === now.rows[i] ? row : { ...row, sign: `${row.sign} ${row.secret}` }) };
     // A choice was made about what the row said then. If it says something else now, the person chooses again.
     const signs = new Map(this.seen?.rows.map(({ key, sign }) => [key, sign]));
     for (const [key, name] of [...this.chosen]) if (!seen.rows.some(row => row.key === key && row.sign === signs.get(key) && row.acts.some(act => act.name === name))) this.chosen.delete(key);
     this.seen = seen;
-    const { list } = this, top = list.scrollTop, open = new Set(Array.from(list.querySelectorAll<HTMLDetailsElement>("details[open]")).map(({ dataset }) => dataset.qqFold));
+    const { list } = this, top = list.scrollTop, open = openFolds(list);
     list.empty(); this.boxes.clear();
     for (const note of seen.notes) list.createEl("p", { cls: "qq-warning", text: note });
     for (const { kind, title, about, folded } of GROUPS) {
@@ -143,20 +158,11 @@ export class RefreshDialog extends Modal {
     this.buttons();
   }
 
-  private row(parent: HTMLElement, { key, path, about, acts, secret, words }: Row, open: ReadonlySet<string | undefined>): void {
+  private row(parent: HTMLElement, { key, path, file, about, acts, secret, words }: Row, open: ReadonlySet<string | undefined>): void {
     const el = parent.createDiv({ cls: "qq-change" }), id = `qq-change-${++ids}`;
     el.dataset.qqRow = key;
-    el.createDiv({ cls: "qq-change-path", text: path });
-    const what = el.createDiv({ attr: { id } });
-    if (secret !== undefined) {
-      // On the screen only when the person asks: somebody else can be looking at it.
-      what.createDiv({ cls: "qq-warning", text: `This note is private: ${secret}. Its words are not shown here.` });
-      if (words) this.fold(what, `secret ${key}`, "Show its words", words, open);
-    } else if (words) {
-      const text = words();
-      if (text.length <= LONG) what.createDiv({ cls: "qq-change-words", text });
-      else this.fold(what, key, `${text.slice(0, LONG).replace(/[\ud800-\udbff]$/, "").replace(/\s+/g, " ").trimEnd()}…`, () => text, open);
-    }
+    el.createDiv({ cls: "qq-change-path", text: file?.path ?? path });
+    showWords(el.createDiv({ attr: { id } }), { key, secret, words }, open);
     for (const line of about) el.createDiv({ cls: "qq-status", text: line });
     const boxes: HTMLInputElement[] = [], row = el.createDiv({ cls: "qq-change-acts" });
     for (const act of acts) {
@@ -168,13 +174,5 @@ export class RefreshDialog extends Modal {
     }
     if (!acts.length) row.remove();
     this.boxes.set(key, boxes);
-  }
-
-  private fold(parent: HTMLElement, name: string, title: string, words: () => string, open: ReadonlySet<string | undefined>): void {
-    const fold = parent.createEl("details"), fill = () => { fold.querySelector(".qq-change-words")?.remove(); if (fold.open) fold.createDiv({ cls: "qq-change-words", text: words() }); };
-    fold.createEl("summary", { text: title });
-    fold.dataset.qqFold = name;
-    fold.addEventListener("toggle", fill);
-    if (open.has(name)) { fold.open = true; fill(); }
   }
 }

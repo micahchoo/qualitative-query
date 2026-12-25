@@ -66,7 +66,7 @@ class Plugin extends Component {
 class MarkdownView {}
 const requests=[];
 let allowRequests=false;
-const obsidian={Modal:class{},ItemView:class extends Component{},Plugin,Component,MarkdownRenderChild,TFile,TFolder:class{},getAllTags:()=>[],MarkdownView,PluginSettingTab:class{},Setting:class{},Notice:class{},normalizePath:p=>p.replace(/\\/g,'/'),setIcon(){},MarkdownRenderer:{render:async(app,text,el)=>{el.createDiv({text});}},requestUrl:async(options)=>{
+const obsidian={Modal:class{},FuzzySuggestModal:class{},ItemView:class extends Component{},Plugin,Component,MarkdownRenderChild,TFile,TFolder:class{},getAllTags:()=>[],MarkdownView,PluginSettingTab:class{},Setting:class{},Notice:class{},normalizePath:p=>p.replace(/\\/g,'/'),setIcon(){},MarkdownRenderer:{render:async(app,text,el)=>{el.createDiv({text});}},requestUrl:async(options)=>{
   assert.ok(allowRequests,'Unexpected network call without credentials');
   requests.push(options);
   const body=JSON.parse(options.body); const answers={};

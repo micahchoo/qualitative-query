@@ -1,4 +1,5 @@
 import { TFile } from "obsidian";
+import { unreadNote, whyAbsent, type Absence, type Extent } from "./absence";
 import { Answers, type Answer, type AnswerHost } from "./answers";
 import { anchored, embedOf, idOf, markFor } from "./bake";
 import { refKey, textName, wordsName } from "./manual-selection";
@@ -7,9 +8,10 @@ import type { NoteTexts } from "./note-texts";
 import { changeInNote, difference } from "./open-note";
 import type { PrivateNotes } from "./private-notes";
 import { parseQuery, QUERY_FENCE } from "./query";
-import { applied, changesFor, readSaved, type Mark, type SavedRecord, type Slot, type SlotEdit } from "./saved-note";
+import { applied, changesFor, namedBelow, readSaved, type Mark, type SavedNote, type SavedRecord, type Slot, type SlotEdit } from "./saved-note";
 import { blocksIn } from "./saved-notes";
 import type { Block, Judgement } from "./types";
+import type { Listed } from "./went-private";
 
 /**
  * What would change in a saved selection if it were saved today, and the writing of the changes that a person chose.
@@ -30,14 +32,12 @@ export interface Act { name: ActName; text: string; /** “Choose all” may cho
  * it, and a person took it out. `own`: it stands in words of the person.
  */
 export type Kind = "comes" | "goes" | "moved" | "reworded" | "private" | "same" | "taken" | "own";
-export interface Row {
+export interface Row extends Listed {
   key: string; kind: Kind;
   /** The note of the passage, or what the link names. */
   path: string;
   about: string[];
   acts: Act[];
-  /** Why its note is private now. Its words are shown only when the person asks. */
-  secret?: string;
   /** Undefined when the passage is not there. */
   words?: () => string;
   /** Two rows with the same sign say the same and would write the same. */
@@ -87,9 +87,9 @@ class Look {
     if (this.file(this.saved.path) !== this.saved) throw new Error("The saved note is not there now.");
     const text = (await texts.read(this.saved)).at(-1)!, note = readSaved(text), record = note.record, notes: string[] = [], rows: Row[] = [];
     await index.whenReady();
-    const answer = await this.answer(note.question, note.title, record, notes);
+    const answer = await this.answer(note, record, notes);
     const shown = new Map(answer?.shown.map(({ judgement }) => [judgement.candidate.id, judgement])), used = new Set<string>();
-    if (index.unreadable.length) notes.push(`${index.unreadable.length} of your notes could not be read, so passages of them can be missing here: ${index.unreadable.slice(0, 3).join(", ")}${index.unreadable.length > 3 ? " and more" : ""}.`);
+    notes.push(...unreadNote(index));
     if (answer?.base.warning) notes.push(answer.base.warning);
     const known = new Map<string, Set<string>>();
     for (const [id, words] of record?.passages ?? []) known.set(id, (known.get(id) ?? new Set()).add(words));
@@ -105,8 +105,13 @@ class Look {
       if (!source.secret && !known.get(slot.id)?.has(row.now!) && row.kind !== "reworded" && !row.about.includes(REWORDED)) unknown = true;
       place.set(slot, row);
     }
+    // All of them at once: with sixty notes gone, a pass for each took 19 s in a vault of 20,000 notes.
+    if (missing.length) await this.seek(missing.map(({ slot }) => slot.id), missing.flatMap(({ slot }) => [...known.get(slot.id) ?? []]));
     for (const { slot, file } of missing) place.set(slot, await this.lost(slot, file, known.get(slot.id), answer, shown, used));
-    rows.push(...note.slots.map(slot => place.get(slot)!));
+    rows.push(...note.slots.map(slot => {
+      const row = place.get(slot)!;
+      return slot.named && row.acts.some(({ name }) => name === "out") ? { ...row, about: [...row.about, namedBelow(slot.named)], acts: row.acts.filter(({ name }) => name !== "out"), sign: `${row.sign} named` } : row;
+    }));
     if (unknown) notes.push(record ? "For some passages, the note does not say which words they had when you saved it. If they were reworded, that is not told." : "Version 0.9.0 or an older one saved this note. Such a note does not say which words the passages had, so reworded ones are not told here. After you write a change, the next look can tell them.");
 
     const inNote = new Map<string, number>(), had = new Map<string, number>();
@@ -121,8 +126,8 @@ class Look {
       const id = source.names.get(block.id), taken = id !== undefined && (had.get(id) ?? 0) > (inNote.get(id) ?? 0), now = await wordsName(block), { secret } = source;
       const mark = secret ? "Private:" : markFor(judgement, mixed === true), kept = judgement.kept && !judgement.kept.marked;
       rows.push({
-        key: `+ ${refKey(answer!.review.refs.get(candidate.id)!)}`, kind: taken ? "taken" : "comes", path: candidate.path, block, id, now: secret ? "" : now, mark, secret, words: wordsOf(block),
-        about: [rankOf(judgement), ...(kept ? [`Held back from Jev, because ${judgement.kept!.why}.`] : [])],
+        key: `+ ${refKey(answer!.review.refs.get(candidate.id)!)}`, kind: taken ? "taken" : "comes", path: candidate.path, file, block, id, now: secret ? "" : now, mark, secret, words: wordsOf(block),
+        about: [rankOf(judgement, answer!.base.selection === "local"), ...(kept ? [`Held back from Jev, because ${judgement.kept!.why}.`] : [])],
         acts: [{ name: "add", text: taken ? "Bring it back" : "Add it", ...(taken || secret ? {} : { easy: true }) }], sign: JSON.stringify([taken, candidate.path, now, secret, mark]),
       });
     }
@@ -133,7 +138,7 @@ class Look {
   private async there(slot: Slot, { file, secret }: Source, block: Block, before: ReadonlySet<string> | undefined, answer: Answer | undefined, judgement: Judgement | undefined): Promise<Row> {
     const now = await wordsName(block), reworded = before !== undefined && !before.has("") && !before.has(now), unmarked = secret !== undefined && slot.mark !== "Private:";
     const why = answer && !judgement ? this.whyNot(block, answer) : undefined, out: Act = { name: "out", text: "Take it out" }, mark: Act = { name: "mark", text: "Write “Private:” above it" };
-    const row = { key: slot.key, path: file.path, slot, block, id: slot.id, now: secret ? "" : now, secret, words: wordsOf(block), sign: JSON.stringify([file.path, now, secret, why, reworded, slot.own]) };
+    const row = { key: slot.key, path: file.path, file, slot, block, id: slot.id, now: secret ? "" : now, secret, words: wordsOf(block), sign: JSON.stringify([file.path, now, secret, why, reworded, slot.own]) };
     if (slot.own) return { ...row, kind: "own", about: [OWN, ...(why ? [why] : []), ...(reworded ? [REWORDED] : [])], acts: [] };
     if (why) return { ...row, kind: "goes", about: [why, ...(reworded ? [REWORDED] : [])], acts: [{ ...out, ...(secret ? {} : { easy: true }) }, ...(unmarked ? [mark] : [])] };
     if (unmarked) return { ...row, kind: "private", about: reworded ? [REWORDED] : [], acts: [mark, out] };
@@ -154,52 +159,54 @@ class Look {
     const now = await wordsName(block), { secret } = source, why = answer && !shown.has(block.id) ? this.whyNot(block, answer) : undefined;
     const moved = `It stood in ${path}, and stands in ${source.file.path === path ? "another place there" : source.file.path} now, so the note shows an error in its place.`;
     return {
-      key: slot.key, kind: slot.own ? "own" : "moved", path: source.file.path, slot, block, id: source.names.get(block.id), now: secret ? "" : now, secret, words: wordsOf(block),
+      key: slot.key, kind: slot.own ? "own" : "moved", path: source.file.path, file: source.file, slot, block, id: source.names.get(block.id), now: secret ? "" : now, secret, words: wordsOf(block),
       about: [...(slot.own ? [OWN] : []), moved, ...(why ? [why] : []), ...(before && !before.has("") && !before.has(now) ? [REWORDED] : [])],
       acts: slot.own ? [] : [{ name: "link", text: "Show it from there", ...(secret ? {} : { easy: true }) }, { name: "out", text: "Take it out" }], sign: JSON.stringify(["moved", block.path, now, secret, why, slot.own]),
     };
   }
-  private async byId(id: string): Promise<{ block: Block; source: Source } | undefined> {
+  /** The passages of the vault that carry one of these block IDs, by note, and those that say one of these words. */
+  private readonly withId = new Map<string, Set<string>>();
+  private readonly withWords = new Map<string, Block[]>();
+  /** One pass over the vault for all that is lost. */
+  private async seek(lostIds: readonly string[], lostWords: readonly string[]): Promise<void> {
     // A person can use the same ID in many notes, and then it names nothing.
-    if (!id.startsWith("qq-")) return undefined;
+    const ids = new Set(lostIds.filter(id => id.startsWith("qq-"))), names = new Set(lostWords.filter(Boolean)), { blocks } = this.host.index;
+    for (let at = 0; (ids.size || names.size) && at < blocks.length; at += HASHED) {
+      this.signal.throwIfAborted();
+      const some = blocks.slice(at, at + HASHED), hashes = names.size ? await Promise.all(some.map(wordsName)) : [];
+      some.forEach((block, i) => {
+        if (names.has(hashes[i])) this.withWords.set(hashes[i], [...this.withWords.get(hashes[i]) ?? [], block]);
+        if (ids.size && block.text.includes("^qq-")) for (const [, id] of block.text.matchAll(/\^(qq-[A-Za-z0-9-]+)/g)) if (ids.has(id)) this.withId.set(id, (this.withId.get(id) ?? new Set()).add(block.path));
+      });
+      await pause(0);
+    }
+  }
+  private async byId(id: string): Promise<{ block: Block; source: Source } | undefined> {
     const found: Array<{ block: Block; source: Source }> = [];
-    for (const path of new Set(this.host.index.blocks.filter(({ text }) => text.includes(`^${id}`)).map(({ path }) => path))) {
+    for (const path of this.withId.get(id) ?? []) {
       const file = this.file(path), source = file && await this.source(file), block = source?.ids.get(id);
       if (source && block) found.push({ block, source });
     }
     return found.length === 1 ? found[0] : undefined;
   }
   private async byWords(names: ReadonlySet<string> | undefined): Promise<{ block: Block; source: Source } | undefined> {
-    if (!names || [...names].every(name => !name)) return undefined;
-    const { blocks } = this.host.index, found: Block[] = [];
-    for (let at = 0; at < blocks.length && found.length < 2; at += HASHED) {
-      this.signal.throwIfAborted();
-      const some = blocks.slice(at, at + HASHED), hashes = await Promise.all(some.map(wordsName));
-      found.push(...some.filter((_block, i) => names.has(hashes[i])));
-      await pause(0);
-    }
+    const found = [...names ?? []].flatMap(name => this.withWords.get(name) ?? []);
     if (found.length !== 1) return undefined;
     const file = this.file(found[0].path), source = file && await this.source(file), block = source?.blocks.find(({ id }) => id === found[0].id);
     if (!source || block?.text !== found[0].text) throw new Behind();
     return { block, source };
   }
 
-  private whyNot(block: Block, { base, review, shown }: Answer): string {
-    const { index } = this.host, is = ({ candidate }: Judgement) => candidate.path === block.path && candidate.lineStart === block.lineStart && candidate.lineEnd === block.lineEnd;
-    if (index.excludes(block.path)) return "Its folder is one that questions skip.";
-    // The index can be a moment behind the note that was read.
-    if (!index.blocksForPath(block.path).some(({ id, text }) => id === block.id && text === block.text)) { if (index.unreadable.includes(block.path)) return "Its note could not be searched."; throw new Behind(); }
-    if (base.scope && !base.scope.notes.has(block.path)) return "The question does not look in that note now.";
-    if (review.removed.some(({ judgement }) => judgement && is(judgement))) return "You removed it from the question.";
-    if (shown.some(({ covers }) => covers.some(is))) return "In the question, a passage with nearby text shows it already.";
-    if (base.belowThreshold?.some(is)) return "Its score is below the minimum score of the question.";
-    if (base.beyondLimit?.some(is)) return `Other passages come before it now, and the question shows ${shown.length}.`;
-    return "It is not among the matches of the question now.";
+  private whyNot(block: Block, answer: Answer): string {
+    const { why, extent } = whyAbsent(block, answer, this.host.index);
+    if (why === "unknown") throw new Behind();
+    return whyNot(why, extent, answer);
   }
 
   /** What the question shows now. Undefined, with a reason in `notes`, when nobody can tell. */
-  private async answer(path: string | undefined, title: string | undefined, record: SavedRecord | undefined, notes: string[]): Promise<Answer | undefined> {
+  private async answer({ question: path, title, shared }: SavedNote, record: SavedRecord | undefined, notes: string[]): Promise<Answer | undefined> {
     const only = "So this looks only at the passages that the note has.", { app, texts, settings } = this.host;
+    if (shared) { notes.push("Two questions shared these passages. This does not ask them again, so it looks only at the passages that the note has. To see what they share now, put the two questions side by side."); return undefined; }
     if (path === undefined) { notes.push(`The note does not name its question. ${only}`); return undefined; }
     const file = app.metadataCache.getFirstLinkpathDest(path, this.saved.path) ?? this.file(path);
     if (!(file instanceof TFile)) { notes.push(`The question ${path} is not there now. ${only}`); return undefined; }
@@ -219,9 +226,25 @@ class Look {
     }
   }
 }
+/** The question finds lines, and the note has a passage with some of them. What is said must be true for the passage in the note. */
+function whyNot(why: Exclude<Absence, "unknown">, extent: Extent, { shown, base }: Answer): string {
+  const part = extent === "part", longer = extent === "wider" ? ", as a part of a longer passage" : "";
+  switch (why) {
+    case "skipped": return "Its folder is one that questions skip.";
+    case "unread": return "Its note could not be searched.";
+    case "place": return "The question does not look in that note now.";
+    case "removed": return part ? "You removed a part of it from the question." : `You removed it from the question${longer}.`;
+    case "shown": return part ? "The question shows only a part of it now." : "The question shows it as a part of a longer passage now.";
+    case "nearby": return `In the question, a passage with nearby text shows ${part ? "a part of it" : "it"} already.`;
+    case "below": return part ? "The question finds only a part of it now, and the score of that part is below the minimum score." : longer ? "The question finds it as a part of a longer passage now, and the score of that passage is below the minimum score." : "Its score is below the minimum score of the question.";
+    case "limit": return `${part ? "The question finds only a part of it now. " : longer ? "The question finds it as a part of a longer passage now. " : ""}Other passages come before it now, and the question shows ${shown.length}.`;
+    case "window": return `The question does not look so far now: it takes the best ${base.stats!.windowLimit.toLocaleString()} matches in your notes, and more are there. So this can be a match too.`;
+    case "none": return "It is not among the matches of the question now.";
+  }
+}
 const REWORDED = "Its words changed since you saved it.", OWN = "You made it a part of your own words, so the plugin leaves it as it is.";
 const wordsOf = (block: Block) => (): string => withoutBlockIds(displayText(block)).trim();
-const rankOf = ({ kept, unjudged, score, changed }: Judgement): string => kept || unjudged ? "Local match" : `Jev score ${score.toFixed(2)}${changed ? ", changed since Jev read it" : ""}`;
+const rankOf = ({ kept, unjudged, score, changed }: Judgement, local: boolean): string => local || kept || unjudged ? "Local match" : `Jev score ${score.toFixed(2)}${changed ? ", changed since Jev read it" : ""}`;
 
 export async function compare(host: RefreshHost, saved: TFile, signal: AbortSignal): Promise<Comparison> {
   for (let tries = 1; ; tries++) {

@@ -31,6 +31,8 @@ import { choicesFor } from "./manual-selection";
 import { isBlank, specOf, wordingOf } from "./wording";
 import { renamedIn, stateOf, type ClosedTries, type TriesState } from "./tries";
 import { closedNotice, TRY_VIEW, TryView } from "./try-view";
+import { PAIR_VIEW, PairView } from "./pair-view";
+import { Questions, type OpenTry, type Question } from "./questions";
 import type { Block, QuerySpec } from "./types";
 
 /** Where this device keeps the name of the database with what was marked as read. */
@@ -58,9 +60,10 @@ export default class QualitativeQueryPlugin extends Plugin {
       return file instanceof TFile ? this.texts.read(file, true) : undefined;
     },
     save: async (key, score) => { await this.scoreCache?.set(key, score); },
-  }, question => { for (const view of this.views) view.answered(question); });
+  }, question => { for (const view of this.views) view.answered(question); this.pairsOutdated(); });
   stopped = false;
   readonly views = new Set<QueryView>();
+  readonly pairs = new Set<PairView>();
   readonly autoViews = new Map<string, QueryView>();
   private refreshTimer?: number;
   private scopeTimer?: number;
@@ -81,6 +84,7 @@ export default class QualitativeQueryPlugin extends Plugin {
       readWorker: async () => EMBEDDING_WORKER_SOURCE,
     }), () => downloadEmbeddings(this.app.vault.adapter, this.pluginDirectory()));
     this.addCommand({ id: "build-query", name: "Ask your vault", callback: () => this.askVault() });
+    this.addCommand({ id: "two-questions", name: "Put two questions side by side", callback: () => { void this.openPair(); } });
     this.addCommand({ id: "try-question", name: "Try a question", callback: () => { void this.openTry(); } });
     this.register(onePress(this.addRibbonIcon("search", "Ask your vault", () => this.askVault())));
     const directory = this.pluginDirectory();
@@ -127,6 +131,7 @@ export default class QualitativeQueryPlugin extends Plugin {
     });
     // Obsidian fills a tab of an earlier session as soon as it knows this kind, so all that it needs is there by now.
     this.registerView(TRY_VIEW, leaf => new TryView(leaf, this));
+    this.registerView(PAIR_VIEW, leaf => new PairView(leaf, this));
     this.privacy.origins.changed = () => { void this.app.workspace.requestSaveLayout(); };
     for (const event of this.privacy.origins.watch(this.app.vault)) this.registerEvent(event);
     // Until the layout is ready, Obsidian has not listed the vault: a scan finds no notes, and every
@@ -184,6 +189,36 @@ export default class QualitativeQueryPlugin extends Plugin {
     if (!open) await leaf.setViewState({ type: TRY_VIEW, active: true, state: state && { ...state } });
     await workspace.revealLeaf(leaf);
     if (leaf.view instanceof TryView) leaf.view.focusWords();
+  }
+
+  openTries(): OpenTry[] { return this.app.workspace.getLeavesOfType(TRY_VIEW).flatMap(({ view }) => view instanceof TryView ? view.openTries() : []); }
+  showTry(key: string): void {
+    const leaf = this.app.workspace.getLeavesOfType(TRY_VIEW).find(({ view }) => view instanceof TryView && view.showTry(key));
+    if (leaf) void this.app.workspace.revealLeaf(leaf);
+  }
+  triesChanged(): void { this.pairsOutdated(); }
+  private pairsOutdated(): void { for (const pair of this.pairs) pair.outdated(); }
+
+  /** Without a question: the one on the screen, if there is one, in the tab that is open or in a new one. */
+  async openPair(first?: Question): Promise<void> {
+    const { workspace } = this.app, asked = first ?? await this.questionInFront(), open = first ? undefined : workspace.getLeavesOfType(PAIR_VIEW)[0], leaf = open ?? workspace.getLeaf("tab");
+    if (!open) await leaf.setViewState({ type: PAIR_VIEW, active: true });
+    await workspace.revealLeaf(leaf);
+    if (open || !asked || !(leaf.view instanceof PairView)) return;
+    await leaf.view.take(0, asked);
+    await leaf.view.pick(1);
+  }
+  private async questionInFront(): Promise<Question | undefined> {
+    const tried = this.app.workspace.getActiveViewOfType(TryView)?.inFields();
+    if (tried) return { words: tried.words, asked: tried.asked, tried };
+    const file = this.app.workspace.getActiveFile();
+    return file?.extension === "md" ? (await new Questions(this).of(file).catch(() => []))[0] : undefined;
+  }
+  /** The question that stands in this block of a note. */
+  async besideOther(path: string, block: string | undefined): Promise<void> {
+    const file = this.app.vault.getAbstractFileByPath(path), all = file instanceof TFile ? await new Questions(this).of(file) : [], wanted = block?.trim();
+    const question = all.find(({ asked }) => asked.block?.trim() === wanted) ?? all[0];
+    if (question) await this.openPair(question); else new Notice(`${path} asks nothing that can be read now.`);
   }
 
   tryWords(spec: QuerySpec, text: string, from: string): void {
@@ -363,7 +398,7 @@ export default class QualitativeQueryPlugin extends Plugin {
    * again. Only a note outside
    * the searched folders qualifies; elsewhere the write is a source edit like any other.
    */
-  async writeChoices(file: TFile, update: (text: string) => string, from: QueryView): Promise<void> {
+  async writeChoices(file: TFile, update: (text: string) => string, from?: QueryView): Promise<void> {
     const known = await this.app.vault.cachedRead(file);
     await this.app.vault.process(file, text => {
       const next = update(text);
@@ -372,6 +407,7 @@ export default class QualitativeQueryPlugin extends Plugin {
       return next;
     });
     for (const view of this.views) if (view !== from && view.path === file.path) void view.choicesChanged();
+    this.pairsOutdated();
   }
 
   private modified(file: TAbstractFile): void {
@@ -393,6 +429,7 @@ export default class QualitativeQueryPlugin extends Plugin {
   private invalidateViews(): void {
     this.checks.revision++;
     for (const view of this.views) view.invalidate();
+    this.pairsOutdated();
   }
 
   private async scan(): Promise<void> {
@@ -429,6 +466,7 @@ export default class QualitativeQueryPlugin extends Plugin {
     this.refreshTimer = window.setTimeout(() => {
       this.look();
       for (const view of this.views) void view.refresh();
+      this.pairsOutdated();
     }, 300);
   }
 

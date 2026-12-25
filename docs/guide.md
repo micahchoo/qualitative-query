@@ -401,6 +401,59 @@ If a later file changes while saving passages, already-added IDs remain and are 
 Read the passages before you save them.
 Use the [review pipeline](PIPELINE.md) for an auditable manual review.
 
+## Put two questions side by side
+
+Use this to see what two questions about the same notes share, and where they part.
+
+1. Open a question, in its note or in the tab **Try a question**.
+2. Select **Put beside another question** below the passages. A tab opens, and a list of your questions.
+3. Choose the second question. Words that you are trying now stand first in the list.
+
+The command **Put two questions side by side** does the same. To change one of the two later, select its words at the top of the tab.
+
+| List | What is in it |
+| --- | --- |
+| Both show | The passages of both answers, in the order of the first one. Each has its place in both. |
+| Only the first shows | The passages that the second question does not show, with the reason. |
+| Only the second shows | The same, the other way round. |
+
+A passage is the lines that a question found. If one question found a list item, and the other found one line in it, both show that line. So it is in the first list, and a sentence says which question shows more.
+
+### Why a passage is missing in one question
+
+- **Close**: the question finds it too, but its score there is below the minimum score, or the limit is reached. Change that number in the question to see it.
+- You took it out of that question.
+- The question shows the words only as text near another passage (`adjacent`).
+- The question does not look in this note, because of its place.
+- The question did not look so far. A question takes its best matches, up to the number in the setting **Passages to check**. If more passages match, the plugin does not know whether this one does.
+- It is not among the matches.
+
+The first three kinds come before the others in the list.
+
+Of passages that share lines, a question keeps one. It can keep a whole list, and the other question one item of it. Then the reason says so: “as a part of a longer passage”, or “a part of it”.
+
+If the folder of the note is skipped since, or the note cannot be read now, the line says that nothing is known.
+
+If both questions find a passage and neither shows it, no list has it. A line above the lists then says how many there are. Raise the limit, or lower the minimum score, in one of the questions to see them.
+
+### Places, not scores
+
+The tab shows the place of a passage in each answer. It does not show scores. Jev measures each score against one question, so two scores of two questions cannot be compared. If Jev judged one of the questions and not the other, a line says so, because the other one then shows local matches.
+
+### What you can do
+
+- Select the path of a passage to open its note at that line.
+- **Take out of the first** or **Take out of the second** removes the passage from that question, as **Remove** does. **Put it back** takes back the last such step. The source note does not change.
+- **Save the passages that both show** makes a note in `Baked queries`, with links in the order of the first question. The note does not change by itself when the questions change. **See what would change in this saved selection** can tell which of its passages moved or were reworded, but it has no question to ask for new ones.
+
+### When something changes
+
+The list stands still while you read it. If a note, a choice or a question changes the result, a line says so. Select **Look again** for the new list. **Save** and the lists always belong together: if the result is not the one on the screen, nothing is saved, and you see the new list first.
+
+If a note becomes private, its words go from the tab as soon as Obsidian notices the mark. What you type in Obsidian counts before it is saved. This is also so if the note got another name or folder before. If a note goes away, its words go too, because the plugin cannot know whether it is private now. They come back when the same note is there again. If one of the questions is private, the tab says so, and the note that you save is private too.
+
+After a restart the tab comes back with the same two questions. Obsidian keeps the path of the note and a fingerprint of the words, not the words.
+
 ## Refresh a saved selection
 
 A saved selection shows each passage as it is in its source now. But it does not get new passages by itself, and if a passage moved to another note, it shows an error in its place.
@@ -473,6 +526,7 @@ Embedding files can sync with the plugin folder; in-memory passage vectors rebui
 | “Jev has not answered 6 earlier requests” | No more than six can be on their way. Wait until one is answered or fails, or quit Obsidian and open it again. **Reload app** and turning the plugin off do not end them. |
 | No passages qualify | Read the criteria and threshold; this does not prove the vault lacks useful material. |
 | Scoring is slow | Start with one open query; passages without a score need API calls. Cached scores reuse earlier work. |
+| A saved note shows only the end of a passage | The passage has a formula or HTML between its sentences, and Obsidian gives each part an ID of its own. Put an empty line before and after the formula, then save again. |
 | Source changed while saving passages | Refresh the query, then save again. |
 | Obsidian is still indexing IDs | Select Retry save. No selection note is created until its source links resolve. |
 | Missing block in an saved selection | Check whether the source or ID was removed. Reopen after indexing completes. |

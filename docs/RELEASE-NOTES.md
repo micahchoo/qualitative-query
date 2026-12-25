@@ -1,3 +1,36 @@
+# 0.11.0
+
+**Put two questions side by side.** You have two questions about the same notes, and you want to see what they share and where they part. Open one of them and select **Put beside another question** below its passages. Then choose the other one. The command **Put two questions side by side** does the same. A question can be in a note, or in the tab **Try a question**.
+
+A tab shows three lists:
+
+- the passages that both questions show, with their place in each answer
+- the passages that only the first shows
+- the passages that only the second shows
+
+If a passage is missing in one question, a line below it says why. It can be close: the question finds it too, but its score is too low there, or the limit is reached. You can have taken it out. It can stand there only as text near another passage. The other question can have found a longer passage around it, or only a part of it. In a large vault, that question can have stopped before it came to this passage. Or it is not among the matches. Close passages come first.
+
+- **Take out of the first** or **second** takes a passage out of that question only. **Put it back** takes back the last such step.
+- **Save the passages that both show** makes a note with links to them, in the order of the first question. The note names both questions.
+- No score stands in the lists. Each question has its own measure, so 0.8 in one and 0.6 in the other does not say which one a passage fits better.
+- The list stands still while you read. If your notes or the questions change it, a line says so, and **Look again** shows the new list. If you were in another tab, the new list is there when you come back.
+- To put two questions side by side sends nothing to Jev and writes nothing.
+- The words of a private passage are not shown until you ask for them. If a note becomes private while the tab is open, its words go from the list. If one of the questions is private, the saved note is private too.
+
+**Fixed: a sync could lose a line.** If a sync wrote in a note at the moment when the plugin wrote in it, and the note was open, the line from the sync could go. Now the plugin compares the open note with the file before and after its change, and tries again if they differ. If another program goes on writing, nothing is written, and a message says so.
+
+**Fixed: words of a note that became private stayed in an open dialog.** **See what would change in this saved selection** now hides them as soon as Obsidian notices the mark, also if the note got another name before. It drops what you had selected for them.
+
+**Fixed: a block ID of your own could name the wrong text.** If you put a line such as `^my-id` below a passage in a saved note, it names that passage. If the passage went, the ID named the text above it. Now the dialog does not take out such a passage, and says why.
+
+**Fixed: some passages could not be saved.** These were a formula between two lines `$$`, HTML such as `<p>`, a list item whose sentence goes on in the next line, and each passage of a note with a byte order mark. The block ID also went behind the last `$$`, and then the formula did not end there. Now the ID goes to the place where Obsidian finds it. Below a table with short dashes, `| - | - |`, it stands in a line of its own, so it does not become a column. If version 0.10.0 or older left ` ^qq-…` behind a `$$`, delete it there.
+
+**Fixed:** without a Jev key, that dialog called a local rank a “Jev score”.
+
+**Faster:** if many source notes of a saved selection are gone, **See what would change** looks once through the vault for all their passages, and not once for each passage.
+
+Saved questions, choices, marks, settings and scores from versions 0.4.0 to 0.10.0 still load, and version 0.10.0 opens the notes that 0.11.0 writes. Touch is tested in phone emulation, not on a phone.
+
 # 0.10.0
 
 **See what would change in a saved selection, before it is written.** Open a note that **Save passages** made, and run **See what would change in this saved selection**. The command is also in the menu of the note, and a button is below the question itself.

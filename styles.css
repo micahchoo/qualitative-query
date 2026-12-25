@@ -101,7 +101,7 @@
 .qq-older { opacity: 0.5; }
 .qq-try-elsewhere { border-top: 1px solid var(--background-modifier-border); padding-top: 0.65em; }
 .qq-try-elsewhere li { overflow-wrap: anywhere; padding: 0.25em 0; }
-.qq-other-words { margin-top: 0.5em; }
+.qq-other-words { display: flex; flex-wrap: wrap; gap: 0.5em; margin-top: 0.5em; }
 .is-phone .qq-try-top button { width: auto; }
 .is-mobile .qq-try-top button, .is-mobile .qq-try-top .qq-try-go, .is-mobile .qq-other-words button { min-height: 44px; }
 .is-mobile .qq-try textarea, .is-mobile .qq-try select { min-height: 44px; }
@@ -117,7 +117,7 @@
 /* What would change in a saved selection. The list scrolls, and the buttons below it stand still. */
 .modal-content.qq-refresh { display: flex; flex-direction: column; min-height: 0; max-height: 75vh; }
 .qq-refresh > * { flex: none; }
-.qq-refresh > .qq-refresh-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.qq-refresh > .qq-refresh-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-wrap: anywhere; }
 .qq-refresh [hidden] { display: none; }
 .qq-refresh h3 { margin: 1em 0 0.25em; font-size: var(--font-ui-medium); }
 .qq-refresh-group > summary { margin-top: 0.75em; }
@@ -137,3 +137,39 @@
 .qq-refresh :is(button, summary, input):focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 1px; }
 .qq-saved { margin-bottom: 0.25em; font-size: var(--font-ui-small); }
 .qq-saved-note { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25em 0.75em; overflow-wrap: anywhere; }
+/* Two questions side by side. All of it scrolls, except the bar that says what happened. */
+/* The own bar stands over the top of the list, and the status bar of Obsidian over the end. What is scrolled into sight comes to stand between them. */
+.view-content.qq-pair { container-type: inline-size; padding: 0 0 var(--size-4-8); scroll-padding: 7em 0 2.5em; overflow-y: auto; }
+.qq-pair [hidden] { display: none; }
+.qq-pair-top { padding: var(--size-4-3) var(--size-4-4) 0; }
+.qq-pair-side { display: grid; grid-template-columns: 4em minmax(0, 1fr) auto; align-items: center; gap: 0 0.5em; margin-bottom: 0.4em; }
+.qq-pair-about { grid-column: 2 / -1; overflow-wrap: anywhere; }
+.qq-pair .qq-pair-pick { width: 100%; height: auto; min-height: var(--input-height); justify-content: start; text-align: start; white-space: normal; font-weight: var(--font-semibold); }
+/* The full words stand above the lists. */
+.qq-pair-pick > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.qq-pair button[aria-disabled="true"] { opacity: 0.4; cursor: default; box-shadow: none; }
+.qq-pair-now { position: sticky; z-index: 1; top: 0; display: flex; align-items: center; gap: 0.5em; padding: var(--size-4-2) var(--size-4-4); background: var(--background-primary); border-bottom: 1px solid var(--background-modifier-border); }
+/* Two lines, whatever it says, so that the lists do not move when the words change. */
+.qq-pair-status { flex: 1; min-width: 0; margin: 0; line-height: 1.4; min-height: 2.8em; overflow-wrap: anywhere; }
+.qq-pair-now > button { flex: none; }
+.qq-pair-list { padding: var(--size-4-2) var(--size-4-4) 0; }
+.qq-pair-list > p { margin: 0.4em 0; }
+.qq-pair-group { margin-top: 0.75em; min-width: 0; }
+.qq-pair-group > summary { font-weight: var(--font-semibold); }
+.qq-pair-words { margin: 0.25em 0; overflow-wrap: anywhere; }
+.qq-pair .qq-change-acts button { height: auto; min-height: var(--input-height); white-space: normal; }
+@container (min-width: 640px) { .qq-pair-apart { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 2em; align-items: start; } }
+@container (max-width: 480px) {
+  .qq-pair-side { grid-template-columns: minmax(0, 1fr) auto; }
+  .qq-pair-side > span, .qq-pair-about { grid-column: 1 / -1; }
+  .qq-pair-now { flex-wrap: wrap; }
+  .qq-pair-status { flex-basis: 100%; }
+}
+.is-phone .qq-pair button { width: auto; }
+.is-phone .qq-pair .qq-pair-pick { width: 100%; }
+/* The bar of the app stands over the end of the page. */
+.is-phone .view-content.qq-pair { padding-bottom: 7em; scroll-padding-bottom: 7em; }
+.is-mobile .qq-pair button { min-height: 44px; }
+.is-mobile .qq-pair summary { padding-block: 12px; min-height: 44px; box-sizing: border-box; }
+.is-mobile .qq-pair .qq-change-path a { display: inline-flex; align-items: center; min-height: 44px; }
+.qq-pair :is(button, summary, a):focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 1px; border-radius: var(--radius-s); }

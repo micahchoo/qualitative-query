@@ -48,6 +48,8 @@ export interface PanelActions {
   retry(): void;
   /** Try other words for this question, beside its note. */
   tryWords(): void;
+  /** Put this question beside another one. */
+  beside(): void;
   /** In a tried question: a try with nothing of the note that this one began with. */
   startEmpty(): void;
 }
@@ -129,7 +131,8 @@ export class ResultPanel extends Component {
   private readonly saveStatus: HTMLElement;
   private readonly savedEl: HTMLElement;
   private savedDrawn = "";
-  private readonly otherWords: HTMLElement;
+  /** What a person can do with the question itself. */
+  private readonly more: HTMLElement;
   private readonly detailsEl: HTMLDetailsElement;
   private readonly detailsSummary: HTMLElement;
   private readonly factsEl: HTMLElement;
@@ -181,8 +184,10 @@ export class ResultPanel extends Component {
     this.saveStatus = this.toolsEl.createEl("small", { attr: { role: "status" } });
     this.savedEl = container.createDiv({ cls: "qq-saved" });
     this.savedEl.hidden = true;
-    this.otherWords = this.button(this, container.createDiv({ cls: "qq-other-words" }), "try-words", "Try other words", () => actions.tryWords());
-    this.otherWords.hidden = true;
+    this.more = container.createDiv({ cls: "qq-other-words" });
+    this.more.hidden = true;
+    this.button(this, this.more, "try-words", "Try other words", () => actions.tryWords()).hidden = olderNow !== undefined;
+    this.button(this, this.more, "beside", "Put beside another question", () => actions.beside());
     this.detailsEl = container.createEl("details", { cls: "qq-details" });
     this.detailsEl.open = !olderNow && !container.ownerDocument.body.classList.contains("is-phone");
     this.detailsSummary = this.detailsEl.createEl("summary", { cls: "qq-status" });
@@ -280,7 +285,7 @@ export class ResultPanel extends Component {
       // What was said last was about the other question.
       if (anew) this.liveEl.setText("");
       this.toolsEl.hidden = !settled || !rows.length || this.olderNow !== undefined;
-      this.otherWords.hidden = !settled || this.olderNow !== undefined;
+      this.more.hidden = !settled;
       this.older(this.olderNow?.(content.spec));
       this.drawSending();
       this.drawSaved(settled ? content.saved ?? [] : []);

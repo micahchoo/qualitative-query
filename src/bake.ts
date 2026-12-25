@@ -1,8 +1,9 @@
+import { idPlace } from "./id-place";
 import { tagsIn } from "./scope";
 import { IndexWaitTimeout, waitForBlockIds, type IndexWaitOptions } from "./index-wait";
 import { createUniqueNote } from "./notes";
 import { textName, wordsName } from "./manual-selection";
-import { markOf } from "./private-notes";
+import { markOf, withMark } from "./private-notes";
 import { recordLine, type Mark, type SavedRecord } from "./saved-note";
 import { TFile, type App } from "obsidian";
 import type { Block, Judgement, QueryResult, QuerySpec } from "./types";
@@ -11,10 +12,10 @@ export const BAKED_FOLDER = "Baked queries";
 /** 0.4.0 wrote its IDs with dashes. Without them, `textsBefore` can tell which IDs its scores never saw. */
 const newId = (): string => `qq-${crypto.randomUUID().replaceAll("-", "")}`;
 /** The block ID that a passage has in its note. */
-export function idOf(lines: readonly string[], { kind, lineStart, lineEnd }: Block): string | undefined {
-  const inline = kind === "paragraph" || kind === "list" ? lines[(kind === "list" ? lineStart : lineEnd) - 1]?.match(/\s\^([A-Za-z0-9-]+)\s*$/)?.[1] : undefined;
-  if (inline || kind === "list") return inline;
-  let after = lineEnd;
+export function idOf(lines: readonly string[], block: Block): string | undefined {
+  const { line, own, behind } = idPlace(lines, block), inline = own && !behind ? undefined : /\s\^([A-Za-z0-9-]+)\s*$/.exec(lines[line] ?? "")?.[1];
+  if (inline || block.kind === "list") return inline;
+  let after = line + 1;
   while (after < lines.length && !lines[after].trim()) after++;
   return lines[after]?.match(/^\^([A-Za-z0-9-]+)\s*$/)?.[1];
 }
@@ -25,7 +26,7 @@ export function planBlockIds(source: string, blocks: Block[], makeId = newId): {
   const ids = new Map<string, string>();
   const edits: Array<{line: number; insert?: string[]; append?: string}> = [];
   const used = new Set([...source.matchAll(/\^([A-Za-z0-9-]+)\b/g)].map(m=>m[1]));
-  const ranges: Block[] = [];
+  const ranges: Block[] = [], placed = new Map<number, string>();
   for (const block of blocks) {
     if (ids.has(block.id)) continue;
     if (block.kind === "heading" || block.kind === "yaml") throw new Error("Headings and frontmatter cannot be saved as passage embeds. Use passage results instead.");
@@ -36,14 +37,15 @@ export function planBlockIds(source: string, blocks: Block[], makeId = newId): {
     if (start < 0 || end >= lines.length || lines.slice(start,end+1).join("\n") !== block.text.replace(/\r\n/g,"\n")) {
       throw new Error(`Source changed: ${block.path}. Refresh the query before saving passages.`);
     }
-    const inlineLine = block.kind === "list" ? start : end;
-    let id = idOf(lines, block);
+    const { line, own } = idPlace(lines, block);
+    // An item and the line in which its sentence goes on have one ID in Obsidian.
+    let id = idOf(lines, block) ?? placed.get(line);
     if (!id) {
       id = makeId();
       if (!/^[A-Za-z0-9-]+$/.test(id) || used.has(id)) throw new Error("Could not allocate a unique block ID. Try baking again.");
       used.add(id);
-      if (block.kind === "paragraph" || block.kind === "list") edits.push({line:inlineLine,append:` ^${id}`});
-      else edits.push({line:end,insert:["",`^${id}`,""]});
+      placed.set(line, id);
+      edits.push(own ? {line,insert:["",`^${id}`,""]} : {line,append:` ^${id}`});
     }
     ids.set(block.id,id);
   }
@@ -87,8 +89,10 @@ async function anchor(app: App, blocks: readonly Block[]): Promise<Anchored[]> {
   }
   // Vault.process rechecks the latest contents, avoiding overwriting concurrent edits.
   for (const plan of plans) if (plan.before !== plan.after) await app.vault.process(plan.file, current => {
-    if (current !== plan.before) throw new Error(`Source changed: ${plan.file.path}. Refresh before saving passages. Any IDs already added are safe to keep.`);
-    return plan.after;
+    // Obsidian leaves out the byte order mark when it reads, and hands it over here.
+    const mark = current.startsWith("\uFEFF") && !plan.before.startsWith("\uFEFF") ? "\uFEFF" : "";
+    if (current.slice(mark.length) !== plan.before) throw new Error(`Source changed: ${plan.file.path}. Refresh before saving passages. Any IDs already added are safe to keep.`);
+    return mark + plan.after;
   });
   return plans;
 }
@@ -109,21 +113,48 @@ export const markFor = ({ kept, changed, unjudged }: Judgement, mixed: boolean):
 /** `wide`: the reader looked in the whole vault, although the note of the question names a place. */
 export async function bakeNote(app: App, result: QueryResult, spec: QuerySpec, queryPath: string, options: IndexWaitOptions & { wide?: boolean } = {}): Promise<TFile> {
   if (!result.judgements.length) throw new Error("No passages to save. Open a question and wait for results.");
-  const plans = await anchor(app, result.judgements.map(({ candidate }) => candidate));
-  const planOf = ({ candidate }: Judgement) => plans.find(({ file }) => file.path === candidate.path)!, idFor = (judgement: Judgement) => planOf(judgement).ids.get(judgement.candidate.id)!;
+  const { judgements } = result;
+  return save(app, judgements.map(({ candidate, kept }) => ({ block: candidate, marked: kept?.marked === true })), { ...options, question: await textName(spec.question) }, embeds => {
+    const { summary, mark } = notJudged(result);
+    const where = spec.scope && [["folder", spec.scope.folders], ["tag", spec.scope.tags.map(line => tagsIn(line).join(", "))], ["period", spec.scope.periods]].flatMap(([name, lines]) => (lines as string[]).map(line => `${name as string}: ${line}`));
+    const passages = embeds.map((embed, i) => { const above = markFor(judgements[i], mark); return `${above ? `${above}\n\n` : ""}${embed}`; });
+    return { title: spec.question, text: `# ${spec.question.replace(/\r?\n/g," ")}\n\nFrom ${linkTo(app, "Saved question", queryPath) ?? queryPath} · ${new Date().toISOString()}\n\nThese passages stay in this order. Their text updates when the source notes change.\n\n${where?.length ? `The question looked only here, not in the whole vault: ${where.join("; ")}.\n\n` : ""}${summary}${passages.join("\n\n")}` };
+  });
+}
+
+const linkTo = (app: App, name: string, path: string | undefined): string | undefined =>
+  path !== undefined && app.vault.getAbstractFileByPath(path) instanceof TFile ? `[${name}](${path.split("/").map(encodeURIComponent).join("/")})` : undefined;
+
+/** A question of two, for the note of what they share. `path`: undefined when it stands in no note. */
+export interface SharedBy { words: string; path?: string }
+/**
+ * A note with what two questions share. It has no score and no count of either question, because those are measures of
+ * one question each. `secret`: one of the questions is private, so the note that repeats its words is private too.
+ */
+export async function bakeShared(app: App, passages: ReadonlyArray<{ block: Block; mark?: Mark }>, [first, second]: readonly [SharedBy, SharedBy], secret: boolean, options: IndexWaitOptions = {}): Promise<TFile> {
+  if (!passages.length) throw new Error("The two questions share no passage, so there is nothing to save.");
+  return save(app, passages.map(({ block, mark }) => ({ block, marked: mark === "Private:" })), options, embeds => {
+    const name = (of: (words: string) => string) => `Shared by “${of(first.words)}” and “${of(second.words)}”`, tried = "a question that you tried";
+    const text = `# ${name(cut)}\n\nFrom ${linkTo(app, "First question", first.path) ?? tried} and ${linkTo(app, "Second question", second.path) ?? tried} · ${new Date().toISOString()}\n\nBoth questions showed these passages when this was saved. They stand in the order of the first one. Their text updates when the source notes change.\n\n${embeds.map((embed, i) => `${passages[i].mark ? `${passages[i].mark}\n\n` : ""}${embed}`).join("\n\n")}`;
+    // No name of a file takes a question mark.
+    return { title: name(words => cut(words).replace(/[\s?.!:]+$/, "")), text: secret ? withMark(`${BAKED_FOLDER}/note.md`, text) : text };
+  });
+}
+/** Both questions must have a place in the name of the note. */
+const cut = (words: string): string => { const line = words.replace(/\s+/g, " ").trim(); return line.length > 38 ? `${line.slice(0, 37).replace(/[\ud800-\udbff]$/, "").trimEnd()}…` : line; };
+
+/** Give each passage a block ID in its own note, wait until Obsidian knows them, and make one new note that shows them. `question`: its fingerprint, for the record. */
+async function save(app: App, blocks: ReadonlyArray<{ block: Block; marked: boolean }>, { question, wide, ...options }: IndexWaitOptions & { question?: string; wide?: boolean }, note: (embeds: string[]) => { title: string; text: string }): Promise<TFile> {
+  const plans = await anchor(app, blocks.map(({ block }) => block));
+  const planOf = (block: Block) => plans.find(({ file }) => file.path === block.path)!, idFor = (block: Block) => planOf(block).ids.get(block.id)!;
   // Of a private passage not even a fingerprint: this note can go to other people, and a short text can be guessed from one.
-  const passages = await Promise.all(result.judgements.map(async (judgement): Promise<[string, string]> => [idFor(judgement), judgement.kept?.marked || markOf(judgement.candidate.path, planOf(judgement).before) ? "" : await wordsName(judgement.candidate)]));
-  const record: SavedRecord = { question: await textName(spec.question), ...(options.wide ? { wide: true } : {}), passages };
+  const passages = await Promise.all(blocks.map(async ({ block, marked }): Promise<[string, string]> => [idFor(block), marked || markOf(block.path, planOf(block).before) ? "" : await wordsName(block)]));
+  const record: SavedRecord = { ...(question ? { question } : {}), ...(wide ? { wide: true } : {}), passages };
   const finish = async (): Promise<TFile> => {
     try { await indexed(app, plans, options); }
     catch (error) { if (error instanceof IndexWaitTimeout) throw new PendingSave(finish); throw error; }
-    const { summary, mark } = notJudged(result);
-    const embeds = result.judgements.map(judgement => { const above = markFor(judgement, mark); return `${above ? `${above}\n\n` : ""}${embedOf(app, planOf(judgement).file, idFor(judgement))}`; });
-    const query = app.vault.getAbstractFileByPath(queryPath);
-    const origin = query instanceof TFile ? `[Saved question](${query.path.split("/").map(encodeURIComponent).join("/")})` : queryPath;
-    const where = spec.scope && [["folder", spec.scope.folders], ["tag", spec.scope.tags.map(line => tagsIn(line).join(", "))], ["period", spec.scope.periods]].flatMap(([name, lines]) => (lines as string[]).map(line => `${name as string}: ${line}`));
-    const text = `# ${spec.question.replace(/\r?\n/g," ")}\n\nFrom ${origin} · ${new Date().toISOString()}\n\nThese passages stay in this order. Their text updates when the source notes change.\n\n${where?.length ? `The question looked only here, not in the whole vault: ${where.join("; ")}.\n\n` : ""}${summary}${embeds.join("\n\n")}\n\n${recordLine(record)}\n`;
-    return createUniqueNote(app, BAKED_FOLDER, spec.question, text);
+    const { title, text } = note(blocks.map(({ block }) => embedOf(app, planOf(block).file, idFor(block))));
+    return createUniqueNote(app, BAKED_FOLDER, title, `${text}\n\n${recordLine(record)}\n`);
   };
   return finish();
 }

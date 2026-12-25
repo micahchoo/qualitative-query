@@ -11,8 +11,8 @@ const Notice = RealNotice as unknown as { last?: HTMLElement };
 const never = new AbortController().signal;
 
 /** A question whose three passages were saved. */
-async function saved(notes: Record<string, string> = NOTES, text?: string) {
-  const v = open(notes, { fence: (text ?? notes[QUERY]).split("```")[1].replace(/^qq\n/, "").trimEnd() });
+async function saved(notes: Record<string, string> = NOTES, text?: string, jev = true) {
+  const v = open(notes, { fence: (text ?? notes[QUERY]).split("```")[1].replace(/^qq\n/, "").trimEnd(), jev });
   Object.assign(v.host.app.workspace, { getLeavesOfType: () => [], getActiveViewOfType: () => null });
   Object.assign(v.host.index, { excludes: (path: string) => !path.startsWith("Notes/") });
   await settle(); v.button("Save passages")!.click(); await settle();
@@ -37,9 +37,22 @@ describe("what would change in a saved selection", () => {
     const v = await saved(); v.change("Notes/B.md", v.contents.get("Notes/B.md")!.replace(".8", ".1")); v.press("Alpha", "remove").click(); await settle();
     const about = (await v.look()).rows.filter(({ kind }) => kind === "goes").map(row => row.about.join(" ")); expect(about).toEqual(["You removed it from the question.", expect.stringContaining("below the minimum score")]);
   });
+  it("says what the question has of it, when that is a longer passage", async () => {
+    const v = await saved({ ...NOTES, "Notes/B.md": "- Bravo solitude .8\n  - Below .8" }), text = v.contents.get("Notes/B.md")!; v.change("Notes/B.md", text); v.press("Bravo", "remove").click(); await settle(); v.change(SAVED, v.text().replace(/(Notes\/B\.md#\^)qq-[\w-]+/, "$1mine")); v.change("Notes/B.md", `${v.contents.get("Notes/B.md")!.replace(/Below.*/, "Below .8 ^mine")}`);
+    expect((await v.look()).rows.find(({ path }) => path === "Notes/B.md")!.about[0]).toBe("You removed it from the question, as a part of a longer passage.");
+  });
+  it("does not call a local rank a score of Jev", async () => { const v = await saved(NOTES, undefined, false); v.change("Notes/New.md", "Delta solitude solitude solitude"); expect((await v.look()).rows.find(({ kind }) => kind === "comes")!.about).toEqual(["Local match"]); });
   it("finds a passage without its block ID by its words, when they stand in one place", async () => {
     const v = await saved(); v.change("Notes/B.md", "Empty"); v.change("Notes/New.md", "Bravo solitude .8"); expect(kinds(await v.look())).toContain("moved New");
     v.change("Notes/Copy.md", "Bravo solitude .8"); expect(kinds(await v.look())).toContain("goes B");
+  });
+  it("looks once through the vault for all that is lost, however much that is", async () => {
+    const passes = async (...gone: string[]) => { const v = await saved(); for (const name of gone) v.remove(`Notes/${name}.md`); let reads = 0; const blocks = v.host.index.blocks; Object.defineProperty(v.host.index, "blocks", { get: () => { reads++; return blocks; } }); await v.look(); return reads; };
+    expect(await passes("A")).toBe(1); expect(await passes("A", "B", "C")).toBe(1);
+  });
+  it("does not offer to take out a passage with a block ID of the person under it", async () => {
+    const v = await saved(); v.change(SAVED, v.text().replace(/(!\[\[Notes\/B.*\n)/, "$1\n^mine\n")); v.change("Notes/B.md", v.contents.get("Notes/B.md")!.replace(".8", ".1"));
+    const row = (await v.look()).rows.find(({ path }) => path === "Notes/B.md")!; expect(row).toMatchObject({ kind: "goes", acts: [] }); expect(row.about.join()).toContain("^mine");
   });
   it("does not offer again as new what the person took out of the note", async () => {
     const v = await saved(); v.change(SAVED, v.text().replace(/!\[\[Notes\/B.*\n\n/, "")); const seen = await v.look();
@@ -117,6 +130,14 @@ describe("the write", () => {
   });
 });
 
+describe("a note with what two questions share", () => {
+  it("is compared without its questions, and says why", async () => {
+    const v = await saved(); v.change(SAVED, v.text().replace(/From .* · (.*)/, "From [First question](Queries/Solitude.md) and [Second question](Queries/Solitude.md) · $1").replace(/question=\w+ /, ""));
+    v.change("Notes/New.md", "Delta solitude .99"); v.change("Notes/A.md", v.contents.get("Notes/A.md")!.replace("Alpha", "Another alpha")); const seen = await v.look();
+    expect(kinds(seen)).toEqual(["reworded A", "same B", "same C"]); expect(seen.notes.join()).toContain("Two questions shared these passages");
+  });
+});
+
 describe("the dialog", () => {
   const show = async (v: Awaited<ReturnType<typeof saved>>) => {
     const dialog = new RefreshDialog(v.host.app, v.host, v.file, () => {}); dialog.open(); await settle();
@@ -134,6 +155,16 @@ describe("the dialog", () => {
   it("keeps private words out of the page until they are asked for", async () => {
     const v = await saved(); v.change("Notes/A.md", `#private\n\n${v.contents.get("Notes/A.md")!}`); const d = await show(v); expect(document.body.contains(d.el)).toBe(true); expect(d.el.innerHTML).not.toContain("Alpha");
     const fold = Array.from(d.el.querySelectorAll("details")).find(({ textContent }) => textContent!.startsWith("Show its words"))!; fold.open = true; await settle(); expect(fold.textContent).toContain("Alpha"); d.dialog.close();
+  });
+  it.each([["Obsidian says that the note changed", false], ["it got a private folder", true]])("hides the words when a note becomes private while the dialog is open: %s", async (_how, moves) => {
+    const v = await saved(); v.change("Notes/New.md", "Delta solitude .99"); const d = await show(v); d.box("Delta", "add").click(); expect(d.el.innerHTML).toContain("Delta");
+    if (moves) v.rename("Notes/New.md", "Notes/private/New.md"); else v.change("Notes/New.md", "#private\n\nDelta solitude .99"); if (!moves) v.fire("modify", "Notes/New.md"); await settle();
+    expect(d.el.innerHTML).not.toContain("Delta"); expect(d.el.querySelectorAll("input:checked")).toHaveLength(0); expect(d.button("Write")!.getAttribute("aria-disabled")).toBe("true"); expect(d.el.innerHTML).toContain("Alpha"); d.dialog.close();
+  });
+  it("hides them too when the note got another name before, and while a write brings a new list", async () => {
+    const v = await saved(); v.change("Notes/New.md", "Delta solitude .99"); const d = await show(v); v.rename("Notes/New.md", "Notes/Else.md"); await settle(); v.change("Notes/Else.md", "#private\n\nDelta solitude .99"); await settle(); expect(d.el.innerHTML).not.toContain("Delta"); expect(d.el.innerHTML).toContain("Alpha"); d.dialog.close();
+    const w = await saved(); w.change("Notes/New.md", "Delta solitude .99"); w.change("Notes/Old.md", "Echo solitude .98"); const e = await show(w); e.box("Echo", "add").click(); const seen: boolean[] = []; e.button("Write 1")!.click(); await settle(); w.unsaved.set("Notes/New.md", "#private\n\nDelta solitude .99");
+    const watch = new MutationObserver(() => seen.push(e.el.innerHTML.includes("Delta"))); watch.observe(e.el, { childList: true, subtree: true }); e.button("Undo")!.click(); await settle(); watch.disconnect(); expect(e.status()).toContain("before the last write"); expect(seen.at(-1)).toBe(false); expect(e.el.innerHTML).not.toContain("Delta"); e.dialog.close();
   });
   it("asks again when a chosen row says something else now", async () => {
     const v = await saved(); v.change("Notes/New.md", "Delta solitude .99"); const d = await show(v); d.box("New.md", "add").click(); v.change("Notes/New.md", "#private\n\nDelta solitude .99"); d.button("Write 1")!.click(); await settle();

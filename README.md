@@ -57,6 +57,16 @@ You seldom know the right words at the first try. Run **Qualitative Query: Try a
 
 See [the guide](docs/guide.md#try-a-question-before-you-save-it).
 
+## Put two questions side by side
+
+Two questions about the same notes share some passages and part at others. Select **Put beside another question** below a question, and choose the second one.
+
+- The tab lists what both show, what only the first shows, and what only the second shows. If a passage is missing in one question, a line says why.
+- You can take a passage out of one of the questions, and save the passages that both show as one note.
+- Nothing goes to Jev. The scores of two questions are not the same measure, so the tab shows places, not scores.
+
+See [the guide](docs/guide.md#put-two-questions-side-by-side).
+
 ## Decide what Jev may read
 
 With a Jev key, a question shows local matches first. Above them it says what one check would send: how many passages, from how many notes, and how many characters, with the question, its rules and the context notes.

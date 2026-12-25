@@ -11,7 +11,7 @@ export const wait = (ms = 0) => new Promise(resolve => setTimeout(resolve, ms));
 export async function openTry(notes: Record<string, string>, options: Parameters<typeof openQuestion>[1] = {}, words: Partial<Wording> = {}) {
   const v = openQuestion(notes, options), closed: ClosedTries[] = [], passed: TriesState[] = [];
   const host: TryHost = Object.assign(v.host, { scopes: v.scopes, privacy: v.privacy, closed,
-    lastClosed: () => closed[closed.length - 1], forgetClosed: (entry: ClosedTries) => { closed.splice(closed.indexOf(entry), 1); }, closedTry: (entry: ClosedTries) => { closed.push(entry); }, openTry: async (state: TriesState) => { passed.push(state); } });
+    lastClosed: () => closed[closed.length - 1], forgetClosed: (entry: ClosedTries) => { closed.splice(closed.indexOf(entry), 1); }, closedTry: (entry: ClosedTries) => { closed.push(entry); }, openTry: async (state: TriesState) => { passed.push(state); }, openPair: async () => {}, triesChanged: () => {} });
   const tab = async (state?: unknown) => { const view = new TryView({ app: v.host.app } as never, host) as unknown as Tab; await view.open(); await view.setState(state ?? {}, { history: false }); return view; };
   let view = await tab(Object.keys(words).length ? { tries: [{ wording: newWording(words) }], at: 0, choices: "" } : undefined);
   const el = () => view.contentEl, q = <T extends HTMLElement>(selector: string) => el().querySelector<T>(selector);

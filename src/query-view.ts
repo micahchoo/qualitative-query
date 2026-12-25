@@ -50,6 +50,8 @@ export interface QueryViewHost {
   autoViews: Map<string, QueryView>;
   /** Open these words, these rules and this place to try others. `text` is the note, with the choices about its passages. */
   tryWords(spec: QuerySpec, text: string, /** That note. */ from: string): void;
+  /** Put the question in this block of a note beside another one. */
+  besideOther(path: string, block: string | undefined): Promise<void>;
   /** Change only the choices kept in a query note. Other views of that note pick them up; no question runs again. */
   writeChoices(file: TFile, update: (text: string) => string, from: QueryView): Promise<void>;
 }
@@ -64,6 +66,8 @@ export interface Draft {
   /** The note whose question these words began with. While it is private, they are too. */
   readonly from?: Origin;
   startEmpty(): void;
+  /** Put these words beside another question. */
+  beside(): void;
   write(update: (text: string) => string): void;
   /** What the view is waiting for, or null. */
   waiting(text: string | null): void;
@@ -538,6 +542,7 @@ export class QueryView extends MarkdownRenderChild {
     compareSaved: saved => this.plugin.openRefresh(saved),
     tryWords: () => { const { current } = this; if (current) void this.savedText().then(text => this.plugin.tryWords(current.spec, text, this.path)).catch((error: unknown) => { new Notice(error instanceof Error ? error.message : String(error)); }); },
     startEmpty: () => this.draft?.startEmpty(),
+    beside: () => { if (this.draft) this.draft.beside(); else void this.chosen().then(() => this.plugin.besideOther(this.path, this.blockSource)).catch((error: unknown) => { new Notice(error instanceof Error ? error.message : String(error)); }); },
     retry: () => { void this.refresh(); },
   };
 

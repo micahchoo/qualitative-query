@@ -5,6 +5,7 @@ import { askedKey, sameQuestion, type Scopes } from "./scope";
 import type { TryDoor } from "./builder";
 import { Arrivals, onePress } from "./one-press";
 import { withMark, type PrivateNotes } from "./private-notes";
+import type { OpenTry, Question } from "./questions";
 import { SavedNotes, type Saved } from "./saved-notes";
 import { MAX_TRIES, Tries, type ClosedTries, type Try } from "./tries";
 import type { Block } from "./types";
@@ -19,6 +20,10 @@ export interface TryHost extends QueryViewHost, TryDoor {
   /** The tries that were closed last without a save, until Obsidian closes. */
   lastClosed(): ClosedTries | undefined;
   forgetClosed(closed: ClosedTries): void;
+  /** Put this question beside another one. */
+  openPair(first: Question): Promise<void>;
+  /** The words, the rules or the choices of a try are others now. */
+  triesChanged(): void;
 }
 
 /** So long after the last letter the search begins. */
@@ -31,7 +36,7 @@ const SLOW_MS = 4_000;
 const SCORES_MS = 800;
 const NAMED = 25;
 /** Obsidian shows an `aria-label` as a tooltip, which covers what is below. A name by an id is only for a screen reader. */
-let ids = 0;
+let ids = 0, tabs = 0;
 const newId = (): string => `qq-try-${++ids}`;
 const count = (of: number): string => `${of.toLocaleString()} passage${of === 1 ? "" : "s"}`;
 const meets = (a: Block, b: Block): boolean => a.path === b.path && a.lineStart <= b.lineEnd && b.lineStart <= a.lineEnd;
@@ -46,6 +51,7 @@ const quoted = (wording: Wording): string => { const title = titleOf(wording); r
  */
 export class TryView extends ItemView {
   private readonly tries = new Tries();
+  private readonly tab = ++tabs;
   private readonly notes: SavedNotes;
   private view?: QueryView;
   private words!: HTMLTextAreaElement;
@@ -151,6 +157,7 @@ export class TryView extends ItemView {
     this.closed = true;
     window.clearTimeout(this.pause); window.clearTimeout(this.later); window.clearTimeout(this.telling);
     this.comparing?.abort();
+    this.host.triesChanged();
     // When the plugin stops, Obsidian closes the view first and says so later. The tab then keeps the words.
     void Promise.resolve(this.saving).then(() => window.setTimeout(() => { if (!this.host.stopped) void this.tellClosed(this.tries); }));
     return Promise.resolve();
@@ -186,6 +193,22 @@ export class TryView extends ItemView {
     this.register(() => size.disconnect());
   }
 
+  /** The tries of this tab that have words. */
+  openTries(): OpenTry[] { return this.tries.all.filter(({ wording }) => !isBlank(wording)).map(one => this.openTry(one)); }
+  /** The one in the fields, when it has words. */
+  inFields(): OpenTry | undefined { const { now } = this.tries; return isBlank(now.wording) ? undefined : this.openTry(now); }
+  private openTry(one: Try): OpenTry {
+    const { wording, from } = one;
+    return { key: `${this.tab}:${one.id}`, words: titleOf(wording), asked: { path: freePath(this.app, this.host.settings.queryFolder, wording.question), text: this.tries.text(wording), block: blockOf(wording), from },
+      write: update => { this.choose(update); this.keepLayout(); this.describe(); void this.view?.choicesChanged(); } };
+  }
+  /** Put this try in the fields. False when it is not one of this tab. */
+  showTry(key: string): boolean {
+    const one = this.tries.all.find(({ id }) => `${this.tab}:${id}` === key);
+    if (one && one !== this.tries.now) this.go(one.id);
+    return one !== undefined;
+  }
+
   focusWords(): void { this.words.focus(); }
 
   /** One press acts once, and not on a control that has just come under the pointer. */
@@ -207,6 +230,7 @@ export class TryView extends ItemView {
     get block() { const { wording } = view.tries.now; return isBlank(wording) ? undefined : blockOf(wording); },
     get from() { return view.tries.now.from; },
     startEmpty: () => view.startEmpty(),
+    beside: () => { const tried = view.inFields(); if (tried) view.host.openPair({ words: tried.words, asked: tried.asked, tried }).catch(error => view.say(error instanceof Error ? error.message : String(error))); },
     write: update => { view.choose(update); view.keepLayout(); view.describe(); },
     waiting: text => { view.waiting = text; view.describe(); },
     outdated: () => { view.comparing?.abort(); view.found.clear(); view.missed ||= view.asleep; },
@@ -223,6 +247,7 @@ export class TryView extends ItemView {
     const changed = words.filter(({ wording }, at) => tries.toSave(wording) !== before[at]);
     for (const { id } of changed) this.found.delete(id);
     if (changed.some(one => one !== tries.now)) this.compare();
+    if (changed.length) this.host.triesChanged();
   }
 
   /** The person typed. Everything that follows from it comes later, so that no key waits. */
@@ -242,6 +267,7 @@ export class TryView extends ItemView {
     this.hush();
     this.describe();
     this.keepLayout();
+    this.host.triesChanged();
   }
 
   private keepLayout(): void { void this.app.workspace.requestSaveLayout(); }

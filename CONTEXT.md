@@ -29,4 +29,8 @@
 - **Comes, goes, moved, reworded, the same**: What a comparison says about one passage. “Moved” means the same words or block ID in another note or place. “Reworded” means other words under the same block ID than at the save.
 - **Record**: The comment at the end of a saved selection: a fingerprint of the question and of each passage. No words, and nothing for a private passage.
 - **Own words**: Each line of a saved selection that the plugin did not write, and each embed inside such a line. No write touches them.
+- **Pair**: Two questions beside each other: what both show, and what only one shows, with the reason. It writes nothing and sends nothing.
+- **Shared passage**: A passage that both questions of a pair show. If one of them shows it as a part of a longer one, the shorter one is shared. Text near a passage is not shown in this sense.
+- **Close**: A passage that one question of a pair shows, and that the other one finds and does not show: its score there is too low, the limit is reached, it was taken out, or it stands there only as nearby text.
+- **Place**: The number of a passage in the answer of one question. Two questions can be compared by places, never by scores.
 - **Context**: Notes explicitly chosen to help Jev interpret a question.

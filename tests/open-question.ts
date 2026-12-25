@@ -53,11 +53,11 @@ export function open(notes: Record<string, string>, { jev = true, fence = FENCE,
   const listeners = new Set<{ name: string; then: (file: TFile, from?: string) => void }>();
   const fire = (name: string, path: string, from?: string) => { const file = files.get(path) ?? makeFile(path); for (const listener of [...listeners]) if (listener.name === name) listener.then(file, from); };
   const app = {
-    vault: { adapter: { exists: async (path: string) => files.has(path) }, on: (name: string, then: (file: TFile, from?: string) => void) => { const listener = { name, then }; listeners.add(listener); return { off: () => { listeners.delete(listener); } }; }, getMarkdownFiles: () => [...files.values()], getAllLoadedFiles: () => [...files.values(), ...folders().map(makeFolder)], getAbstractFileByPath: (path: string) => files.get(path) ?? (path === "Baked queries" ? {} : folders().includes(path) ? makeFolder(path) : null), read, cachedRead: read, process,
+    vault: { adapter: { exists: async (path: string) => files.has(path), stat: async (path: string) => files.get(path)?.stat ?? null }, on: (name: string, then: (file: TFile, from?: string) => void) => { const listener = { name, then }; listeners.add(listener); return { off: () => { listeners.delete(listener); } }; }, offref: (ref: { off(): void }) => ref.off(), getMarkdownFiles: () => [...files.values()], getAllLoadedFiles: () => [...files.values(), ...folders().map(makeFolder)], getAbstractFileByPath: (path: string) => files.get(path) ?? (path === "Baked queries" ? {} : folders().includes(path) ? makeFolder(path) : null), read, cachedRead: read, process,
       create: async (path: string, text: string) => { created.push(text); contents.set(path, text); const file = makeFile(path); files.set(path, file); fire("create", path); return file; } },
-    metadataCache: { getFirstLinkpathDest: (path: string) => files.get(path) ?? null, getFileCache: cacheOf, on: () => ({}), offref() {} },
+    metadataCache: { getFirstLinkpathDest: (path: string) => files.get(path) ?? null, getFileCache: cacheOf, on: () => ({}), offref() {}, resolvedLinks: {} },
     fileManager: { generateMarkdownLink: (file: TFile, _from: string, id: string) => `[[${file.path}${id}]]` },
-    workspace: { getLeaf: () => ({ openFile: async (file: TFile) => { opened.push(file.path); } }), on: () => ({}), requestSaveLayout: Object.assign(() => {}, { run: () => undefined }) },
+    workspace: { getLeaf: () => ({ openFile: async (file: TFile) => { opened.push(file.path); } }), on: () => ({}), offref() {}, requestSaveLayout: Object.assign(() => {}, { run: () => undefined }) },
   } as unknown as App;
   const parsed = new Map<string, { text: string; blocks: ReturnType<typeof parseMarkdown> }>();
   const blocksForPath = (path: string) => {
@@ -65,7 +65,9 @@ export function open(notes: Record<string, string>, { jev = true, fence = FENCE,
     if (parsed.get(path)?.text !== text) { const blocks = parseMarkdown(path, text); recognize(parsed.get(path)?.blocks ?? [], blocks); parsed.set(path, { text, blocks }); }
     return parsed.get(path)!.blocks;
   };
-  const sources = () => [...contents.keys()].filter(path => path.startsWith("Notes/")).flatMap(blocksForPath);
+  /** One list as long as no note changed, as the index gives it. */
+  let corpus: ReturnType<typeof parseMarkdown> = [];
+  const sources = () => { const now = [...contents.keys()].filter(path => path.startsWith("Notes/")).flatMap(blocksForPath); return now.length === corpus.length && now.every((block, i) => block === corpus[i]) ? corpus : corpus = now; };
   const views = new Set<QueryView>();
   /** Words typed in an open editor and not saved yet, by path. */
   const unsaved = new Map<string, string>(), texts = { read: async (file: TFile) => [await read(file), ...unsaved.has(file.path) ? [unsaved.get(file.path)!] : []], unsaved: (path: string) => unsaved.get(path) };
@@ -87,7 +89,7 @@ export function open(notes: Record<string, string>, { jev = true, fence = FENCE,
     index: { whenReady: async () => {}, blocksForPath, unreadable: [], skipped: ["Queries"], get blocks() { return sources(); } } as unknown as QueryViewHost["index"],
     engine: engine(client, sources, path => readContextBlocks(app, path), "", cache, retrieve, checks, privacy, scopes), readAgain: async () => {},
     keepPrivate: async path => { await privacy.mark(files.get(path)!, update => process(files.get(path)!, update)); await (view.invalidate(), view.refresh()); return "marked"; },
-    writeChoices: (file, update) => process(file, update), tryWords() {}, savedFrom: () => [], openRefresh() {},
+    writeChoices: (file, update) => process(file, update), tryWords() {}, besideOther: async () => {}, savedFrom: () => [], openRefresh() {},
   };
   const mount = (source = fence) => { const el = document.body.appendChild(document.createElement("div")); const view = new QueryView(host, el, QUERY, source); view.load(); return { view, el }; };
   const { view, el } = mount();

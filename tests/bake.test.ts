@@ -22,11 +22,11 @@ describe('baked source references',()=>{
   expect([...result.ids.values()]).toEqual(['existing','table-id']);
   expect(result.text).toContain('| 1 | 2 |\n\n^table-id\n');
  });
- it('anchors a nested list item at its own first line',()=>{
+ it('anchors a nested list item where its own sentence ends, because Obsidian sees no ID before that',()=>{
   const source='- Parent\n  - Child\n    continuation\n';
   const child=parseMarkdown('a.md',source).find(b=>b.lineStart===2)!;
   const result=planBlockIds(source,[child],()=> 'child-id');
-  expect(result.text).toContain('  - Child ^child-id\n    continuation');
+  expect(result.text).toContain('  - Child\n    continuation ^child-id');
   expect(result.text).not.toContain('Parent ^');
  });
  it('rejects stale passages and ID collisions without returning an edit',()=>{

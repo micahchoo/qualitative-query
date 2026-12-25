@@ -24,6 +24,8 @@ export interface Slot {
   /** The person made it a part of their own words. */
   own: boolean;
   mark?: Mark;
+  /** A block ID that the person wrote under the embed, in a line of its own. Without the embed it would name the text above. */
+  named?: string;
   /** From the mark, if there is one, to the end of the line of the embed. */
   start: number; end: number;
   /** Where the embed itself begins. */
@@ -43,16 +45,22 @@ export interface SavedNote {
   /** The path that the line “From” names. */
   question?: string;
   title?: string;
+  /** Its passages are those that two questions shared. */
+  shared?: true;
 }
 
 interface Line { text: string; start: number; end: number; next: number; plain: boolean; comment: boolean }
 
 const RECORD = /^<!-- qualitative-query-saved: (.*) -->$/;
 const FROM = /^(From (?:\[Saved question\]\((.*)\)|.*) · \d{4}-\d\d-\d\dT[\d:.]+Z)(?: · refreshed \S+Z(?:, the counts below are from the save)?)?$/;
+const SHARED = /^From (?:\[First question\]\(.*\)|a question that you tried) and (?:\[Second question\]\(.*\)|a question that you tried) · \d{4}-/;
 /** Sentences of a save that count what is below. */
 const COUNTS = /^(?:When this was saved, Jev had not judged |\d+ of the passages below changed |Of the passages below, )/;
 const WIKI = String.raw`!\[\[([^\]|#^\n]+)#\^([A-Za-z0-9-]+)(?:\|[^\]\n]*)?\]\]`, INLINE = String.raw`!\[[^\]\n]*\]\(<?((?:\([^()>#\n]*\)|[^)>#\n])+)#\^([A-Za-z0-9-]+)>?\)`;
 const EMBED = new RegExp(`${WIKI}|${INLINE}`, "g"), ALONE = new RegExp(String.raw`^(?:!\[\[([^\]|#^\n]+)#\^([A-Za-z0-9-]+)\]\]|${INLINE})[ \t]*$`);
+
+/** A block ID in a line of its own. It names what stands above it. */
+const NAME = /^ {0,3}\^([A-Za-z0-9-]+)[ \t]*$/;
 
 const decoded = (text: string): string => { try { return decodeURIComponent(text); } catch { return text; } };
 
@@ -100,7 +108,8 @@ export function readSaved(text: string): SavedNote {
     const alone = line.plain && blank(at - 1) && blank(at + 1) ? ALONE.exec(line.text) : null;
     if (alone) {
       const above = lines[at - 2], mark = above?.plain && blank(at - 3) ? MARKS.find(mark => mark === above.text) : undefined;
-      slots.push({ key: name(alone[2] ?? alone[4]), link: alone[1] ?? decoded(alone[3]), id: alone[2] ?? alone[4], own: false, ...(mark ? { mark } : {}), start: mark ? above.start : line.start, at: line.start, end: line.end });
+      const named = NAME.exec(lines.slice(at + 1).find(({ text }) => text.trim())?.text ?? "")?.[1];
+      slots.push({ key: name(alone[2] ?? alone[4]), link: alone[1] ?? decoded(alone[3]), id: alone[2] ?? alone[4], own: false, ...(mark ? { mark } : {}), ...(named ? { named } : {}), start: mark ? above.start : line.start, at: line.start, end: line.end });
       return;
     }
     for (const match of line.text.matchAll(EMBED)) {
@@ -109,8 +118,10 @@ export function readSaved(text: string): SavedNote {
     }
   });
   const from = lines.flatMap(({ plain, text }) => plain ? FROM.exec(text)?.[2] ?? [] : [])[0], title = lines.find(({ plain, text }) => plain && text.startsWith("# "))?.text.slice(2);
-  return { slots, record: readRecord(text), ...(from === undefined ? {} : { question: decoded(from) }), ...(title === undefined ? {} : { title }) };
+  return { slots, record: readRecord(text), ...(from === undefined ? {} : { question: decoded(from) }), ...(title === undefined ? {} : { title }), ...(lines.some(({ plain, text }) => plain && SHARED.test(text)) ? { shared: true } : {}) };
 }
+
+export const namedBelow = (id: string): string => `You wrote the block ID ^${id} under it. Without the passage, that ID would name the text above, so the plugin does not take the passage out. Move or delete the ID first.`;
 
 /** Whether a note is a saved selection, wherever it lies now. */
 export const isSaved = (text: string): boolean => /^<!-- qualitative-query-saved: /m.test(text) || /^From \[Saved question\]\(.*\) · \d{4}-\d\d-\d\dT[\d:.]+Z/m.test(text);
@@ -137,6 +148,7 @@ export function changesFor(text: string, { slots: edits, add, record, at }: Save
     const slot = slots.find(slot => slot.key === key && !slot.own);
     if (!slot) throw new Error("A passage that you chose does not stand in the note any more as it did.");
     if (edit.kind === "out") {
+      if (slot.named) throw new Error(namedBelow(slot.named));
       const last = lines.findIndex(line => line.end === slot.end), below = lines[last + 1];
       changes.push({ from: slot.start, to: below && !below.text.trim() ? below.next : lines[last].next, text: "" });
       continue;

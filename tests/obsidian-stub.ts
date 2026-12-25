@@ -1,6 +1,14 @@
 export async function requestUrl(): Promise<never> { throw new Error("requestUrl is unavailable in unit tests"); }
 export function parseYaml(value: string): Record<string, unknown> { return Object.fromEntries(value.split("\n").flatMap((line) => { const match = line.match(/^([\w-]+):\s*(.*)$/); return match ? [[match[1], match[2]]] : []; })); }
 export class Modal { containerEl = document.createElement("div"); contentEl = this.containerEl.appendChild(document.createElement("div")); constructor(public app?: unknown) {} onOpen(): void {} onClose(): void {} open(): void { document.body.appendChild(this.containerEl); this.onOpen(); } close(): void { this.containerEl.remove(); this.onClose(); } }
+/** A list to choose from. A test reads `last` and chooses. */
+export class FuzzySuggestModal<T> extends Modal {
+  static last?: FuzzySuggestModal<unknown>; emptyStateText = "";
+  setPlaceholder(): void {}
+  open(): void { FuzzySuggestModal.last = this; }
+  getItems(): T[] { return []; }
+  onChooseItem(_item: T): void {}
+}
 export class MarkdownView {}
 export class Notice { static shown: string[] = []; constructor(text: string | DocumentFragment) { Notice.shown.push(typeof text === "string" ? text : text.textContent ?? ""); if (typeof text !== "string") Notice.last = text.querySelector("button") ?? undefined; } static last?: HTMLElement; hide(): void {} }
 /** Text fields and buttons, as real elements, so a test can type in them. */
@@ -25,7 +33,7 @@ export class Setting {
 }
 export class Plugin { constructor(public app: unknown) {} }
 export class PluginSettingTab { containerEl = document.createElement("div"); hide(): void {} }
-export class TFile { stat = { mtime: 1 }; constructor(public path: string) {} get extension(): string { return this.path?.split(".").pop() ?? ""; } }
+export class TFile { stat = { mtime: 1, ctime: 1 }; constructor(public path: string) {} get extension(): string { return this.path?.split(".").pop() ?? ""; } }
 export class TFolder { constructor(public path: string) {} }
 /** As Obsidian's: the tags in the text and those in the properties, each with its #. */
 export function getAllTags(cache: { tags?: Array<{ tag: string }>; frontmatter?: Record<string, unknown> }): string[] {
