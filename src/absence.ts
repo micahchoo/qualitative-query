@@ -33,7 +33,7 @@ export function whyAbsent(block: Block, { base, review, shown }: Pick<Answer, "b
     return EXTENTS[best];
   };
   // A passage that a person took out stays out, also when the limit or the score would hide it now.
-  const removed = nearest(review.removed, passage => passage.block), near = nearest(shown, passage => passage.block), within = nearest(shown, passage => passage.judgement.candidate);
+  const removed = nearest(review.removed, passage => passage.block), near = nearest(shown.flatMap(({ block }) => block.parts ?? [block]), part => part), within = nearest(shown, passage => passage.judgement.candidate);
   if (removed === "same") return is("removed");
   if (within) return is("shown", within);
   if (near && near !== "part") return is("nearby", near);

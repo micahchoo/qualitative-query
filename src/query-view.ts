@@ -10,6 +10,7 @@ import type { Sending } from "./send-request";
 import { displayText } from "./markdown";
 import type { ShownPassage } from "./selection";
 import { ViewState } from "./view-state";
+import type { OneInNote } from "./one-in-note";
 import { holdsBlock, type CheckReport, type Checks } from "./check";
 import type { QueryEngine } from "./engine";
 import type { VaultIndex } from "./indexer";
@@ -48,7 +49,7 @@ export interface QueryViewHost {
   keepPrivate(path: string): Promise<string>;
   stopped: boolean;
   views: Set<QueryView>;
-  autoViews: Map<string, QueryView>;
+  autoViews: OneInNote;
   /** Open these words, these rules and this place to try others. `text` is the note, with the choices about its passages. */
   tryWords(spec: QuerySpec, text: string, /** That note. */ from: string, /** For a sentence that the person holds for true, beside the question. */ against?: boolean): void;
   /** Put the question in this block of a note beside another one. */
@@ -202,7 +203,7 @@ export class QueryView extends MarkdownRenderChild {
     window.clearTimeout(this.following);
     this.plugin.checks.revision++;
     this.plugin.views.delete(this);
-    if (this.autoKey && this.plugin.autoViews.get(this.autoKey) === this) this.plugin.autoViews.delete(this.autoKey);
+    if (this.autoKey) this.plugin.autoViews.gone(this.autoKey, this);
     this.containerEl.empty();
   }
 

@@ -106,7 +106,7 @@ export class PairView extends ItemView {
     this.register(onePress(top));
     this.register(onePress(now));
     this.register(onePress(this.list, { untimely: (_event, control) => this.moves.justCame(control) }));
-    this.listed = new ListedNotes(app, host.privacy, () => this.hide());
+    this.listed = new ListedNotes(app, host.privacy, host.texts, () => this.hide());
     this.register(() => this.listed.stop());
     this.registerEvent(app.vault.on("rename", (file, from) => { this.refs = this.refs.map(ref => ref && "path" in ref && ref.path === from ? { ...ref, path: file.path } : ref) as PairView["refs"]; this.keepLayout(); this.outdated(); }));
     this.sleepWhenHidden();

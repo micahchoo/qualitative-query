@@ -156,7 +156,7 @@ interface Facts { file: TFile; mtime: number; typed?: string; stale?: true; mark
 export class PrivateNotes {
   private readonly facts = new Map<string, Facts>();
   /** Notes that are being marked now, until the mark is written. */
-  private readonly marking = new Set<string>();
+  private readonly marking = new Set<TFile>();
   private readonly held: HeldBack;
   readonly origins = new Origins(origin => this.origin(origin));
   private turn: Promise<void> = Promise.resolve();
@@ -201,14 +201,14 @@ export class PrivateNotes {
 
   /** Why this note is private. A note of which nothing is known counts as private. With `texts`, what the note says at this moment. */
   why(path: string, texts: string[] = []): string | undefined {
-    if (this.marking.has(path)) return "you marked the note just now";
+    if (this.marked(path)) return "you marked the note just now";
     const facts = this.facts.get(path), now = texts.map(text => markOf(path, text)).find(Boolean);
     return markOf(path, "") ?? now ?? (facts ? facts.mark ?? this.seen(facts.file) : "the note could not be read");
   }
 
   /** Why this one note is private, from what it says at this moment. Unlike `why`, it needs no look at the other notes. */
   async now(file: TFile): Promise<string | undefined> {
-    if (this.marking.has(file.path)) return "you marked the note just now";
+    if (this.marking.has(file)) return "you marked the note just now";
     try { return (await this.texts.read(file, true)).map(text => markOf(file.path, text)).find(Boolean) ?? this.seen(file); }
     catch { return "the note could not be read"; }
   }
@@ -282,7 +282,7 @@ export class PrivateNotes {
     const file = this.app.vault.getAbstractFileByPath(path), read = texts.get(path);
     if (!read || !(file instanceof TFile)) return "and that note could not be read, so nobody can tell whether it is private";
     if (!isNote(path)) { const why = this.otherFile(path, texts); return why && `which ${why}`; }
-    const why = this.marking.has(path) ? "you marked the note just now" : read.map(text => markOf(path, text)).find(Boolean) ?? this.seen(file) ?? mark;
+    const why = this.marked(path) ? "you marked the note just now" : read.map(text => markOf(path, text)).find(Boolean) ?? this.seen(file) ?? mark;
     return why && `which is private: ${why}`;
   }
 
@@ -321,13 +321,14 @@ export class PrivateNotes {
 
   /** Write the mark in a note. From the press on, nothing of it goes. Returns why the note is private now. */
   async mark(file: TFile, write: (update: (text: string) => string) => Promise<unknown>): Promise<string> {
-    const { path } = file;
-    this.marking.add(path);
+    // The note itself and not its path: it can get another name while the write waits.
+    this.marking.add(file);
     try {
-      await write(text => withMark(path, text)); this.changed(path); await this.look();
-      const mark = this.facts.get(path)?.mark;
+      await write(text => withMark(file.path, text)); this.changed(file.path); await this.look();
+      const mark = this.facts.get(file.path)?.mark;
       if (!mark) throw new Error("The mark did not stay in the note. Write #private in it yourself.");
       return mark;
-    } finally { this.marking.delete(path); }
+    } finally { this.marking.delete(file); }
   }
+  private marked(path: string): boolean { for (const file of this.marking) if (file.path === path) return true; return false; }
 }

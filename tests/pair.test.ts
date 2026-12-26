@@ -75,6 +75,10 @@ describe("two questions side by side", () => {
     const v = await pair(), said = v.status(); v.write("Notes/River.md", "The river was high."); await v.later(); expect(v.status()).toBe(said);
     v.write("Notes/New.md", "November solitude .95"); await v.later(); expect(v.status()).toContain("This list is from before"); expect(three(v)[1]).toEqual(["Alone"]); v.button("Look again")!.click(); await settle(); expect(three(v)[1]).toEqual(["New", "Alone"]);
   });
+  it("shows no line of the private time that the index still has when the note is public and without it", async () => {
+    const v = await pair({ "Notes/Alone.md": "#private\n\nAlpha solitude .8" }); v.lagIndex("Notes/Alone.md"); v.write("Notes/Alone.md", "The line went."); await v.later();
+    v.button("Look again")!.click(); await settle(); expect(v.el.innerHTML).not.toContain("Alpha"); expect(v.row("Alone.md").textContent).toContain("This passage changed just now");
+  });
   it("hides the words of a note that becomes private at once", async () => {
     const v = await pair(); v.write("Notes/Alone.md", "#private\n\nAlpha solitude .8"); await settle(); expect(v.el.innerHTML).not.toContain("Alpha"); expect(v.row("Alone.md").textContent).toContain("This note is private"); expect(v.el.textContent).toContain("Bravo");
   });

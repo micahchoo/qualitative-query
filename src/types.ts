@@ -36,6 +36,8 @@ export interface Block {
   searchText: string;
   /** Text assembled for display when a list item needs ancestor context. */
   renderText?: string;
+  /** Of a passage with nearby text: the passages that it is made of. Other ones can stand between them in the note. */
+  parts?: readonly Block[];
   kind: "paragraph" | "heading" | "list" | "fence" | "table" | "callout" | "blockquote" | "yaml";
   headingPath: string[];
   parentId?: string;

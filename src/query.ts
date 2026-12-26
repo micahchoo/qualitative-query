@@ -1,3 +1,4 @@
+import { withoutBlockIds } from "./markdown";
 import { parseYaml, type App } from "obsidian";
 import type { QueryCriteria, QuerySpec } from "./types";
 
@@ -101,4 +102,11 @@ export function resolveContext(app: App, queryFile: { readonly path: string }, p
   }
   if (unresolved.length) throw new Error(`Context note${unresolved.length > 1 ? "s" : ""} not found: ${unresolved.join(", ")}`);
   return result;
+}
+
+/** Whether questions look at this block. A question is none, a block ID is none, and the mark of a private note alone is none. */
+export function isPassage({ text }: { text: string }): boolean {
+  if (QUERY_FENCE.test(text)) return false;
+  const words = withoutBlockIds(text).trim();
+  return words !== "" && !/^#[^\s#]*private[^\s#]*$/i.test(words);
 }

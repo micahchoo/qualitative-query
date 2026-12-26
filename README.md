@@ -55,6 +55,10 @@ See [the guide](https://github.com/micahchoo/qualitative-query/blob/main/docs/gu
 
 Select **Put beside another question** below a question, and choose the second one. The tab lists what both show, what only one shows, and why a passage is missing in the other. You can save the passages that both show as one note. Nothing goes to Jev. See [the guide](https://github.com/micahchoo/qualitative-query/blob/main/docs/guide.md#put-two-questions-side-by-side).
 
+## See what your questions leave out
+
+You have twenty interviews and some questions about them. Run **See what your questions leave out**, or select it in the menu of a note or a folder. A tab lists the passages that no question shows now, and that you did not include, take out, save or mark as read. **Ask about it** starts a new question from such a passage. To look writes nothing in a note, and nothing goes to Jev. See [the guide](https://github.com/micahchoo/qualitative-query/blob/main/docs/guide.md#see-what-your-questions-leave-out).
+
 ## Decide what Jev may read
 
 With a Jev key, a question shows local matches first. Above them it says what one check would send: how many passages, from how many notes, and how many characters, with the question, its rules and the context notes.

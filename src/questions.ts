@@ -25,8 +25,21 @@ export interface Question { words: string; asked: Asked; file?: TFile; tried?: O
  */
 export type QuestionRef = { path: string; words: string; nth: number } | { tried: string; words: string };
 
-export interface QuestionsHost { app: App; settings: Settings; index: Pick<VaultIndex, "blocks" | "excludes">; texts: Pick<NoteTexts, "read">; openTries(): OpenTry[] }
+export interface QuestionsHost { app: App; settings: Settings; index: Pick<VaultIndex, "blocks" | "excludes">; texts: Pick<NoteTexts, "read" | "unsaved">; openTries(): OpenTry[] }
 
+/** A place where a question should be, and why nobody can ask it. */
+export interface Unread { file: TFile; why: string }
+const ASKS = /(?:`{3}|~{3})[ \t]*(?:qualitative-query|qq)/;
+/** The notes that ask nothing, each as it was then. */
+const without = new WeakMap<TFile, string>(), stamp = ({ stat }: TFile): string => `${stat.mtime} ${stat.size}`;
+/** So many notes are read at once. */
+const READERS = 16;
+async function inTurn<T, R>(all: readonly T[], work: (one: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: READERS }, async () => { while (next < all.length) { const at = next++; results[at] = await work(all[at]); } }));
+  return results;
+}
 const FENCES = new Set(["fence", "callout", "blockquote"]);
 
 /** The questions of the vault, and those in the tabs for trying. */
@@ -43,11 +56,34 @@ export class Questions {
     return [...this.tried(), ...found.flat()];
   }
 
+  /**
+   * All questions of the vault that Obsidian shows on a page, for somebody who must know what no question shows. So also
+   * those in the folders that questions skip, those deep in a list, and with the reason those that nobody can read.
+   */
+  async everywhere(): Promise<{ questions: Array<Question & { file: TFile }>; unread: Unread[] }> {
+    const questions: Array<Question & { file: TFile }> = [], unread: Unread[] = [], { app, texts } = this.host, folder = `${this.host.settings.queryFolder.replace(/^\/+|\/+$/g, "")}/`;
+    const files = app.vault.getMarkdownFiles().sort((a, b) => b.stat.mtime - a.stat.mtime);
+    for (const found of await inTurn(files, async file => {
+      try {
+        const known = without.get(file);
+        // Most notes ask nothing, and they are not read again until they change.
+        if (known === stamp(file) && texts.unsaved(file.path) === undefined && !file.path.startsWith(folder)) return [];
+        const text = (await texts.read(file)).at(-1)!;
+        if (!file.path.startsWith(folder) && !ASKS.test(text)) { without.set(file, stamp(file)); return []; }
+        return this.read(file, text, true);
+      } catch { return [{ file, why: "The note could not be read." }]; }
+    })) for (const one of found) if ("why" in one) unread.push(one); else questions.push(one);
+    return { questions, unread };
+  }
+
+  /** What this text of the note asks, and why some of it cannot be read. */
+  asks(file: TFile, text: string): string[] { return this.read(file, text, true).map(one => "why" in one ? one.why : one.words); }
   /** The questions that a note asks. */
-  async of(file: TFile): Promise<Question[]> {
-    const { settings, texts } = this.host, text = (await texts.read(file)).at(-1)!, blocks = blocksIn(text);
+  async of(file: TFile): Promise<Question[]> { return this.read(file, (await this.host.texts.read(file)).at(-1)!).filter(one => !("why" in one)) as Question[]; }
+  private read(file: TFile, text: string, inLists = false): Array<(Question & { file: TFile }) | Unread> {
+    const { settings } = this.host, blocks = blocksIn(text, inLists);
     const asked = blocks.length ? blocks : file.path.startsWith(`${settings.queryFolder}/`) && !QUERY_FENCE.test(text) ? [undefined] : [];
-    return asked.flatMap(block => { try { return [{ words: parseQuery(file.path, text, settings.queryFolder, block).question, file, asked: { path: file.path, text, block } }]; } catch { return []; } });
+    return asked.map(block => { try { return { words: parseQuery(file.path, text, settings.queryFolder, block).question, file, asked: { path: file.path, text, block } }; } catch (error) { return { file, why: error instanceof Error ? error.message : String(error) }; } });
   }
   private tried(): Question[] { return this.host.openTries().map(tried => ({ words: tried.words, asked: tried.asked, tried })); }
 

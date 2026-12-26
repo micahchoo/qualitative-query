@@ -36,4 +36,10 @@
 - **Shared passage**: A passage that both questions of a pair show. If one of them shows it as a part of a longer one, the shorter one is shared. Text near a passage is not shown in this sense.
 - **Close**: A passage that one question of a pair shows, and that the other one finds and does not show: its score there is too low, the limit is reached, it was taken out, or it stands there only as nearby text.
 - **Place**: The number of a passage in the answer of one question. Two questions can be compared by places, never by scores.
+- **Touched**: Said of a passage that a saved question shows now, also as nearby text, or that the person included, took out, saved or marked as read. Each such record is a **touch**. A try is none, and what a question showed before is not known.
+- **Untouched**: Said of a passage without a touch. It says nothing about what the passage is worth, or whether the person read it in the note.
+- **Only judged by Jev**: A passage that Jev judged and no question shows. It is untouched, and listed apart.
+- **Private when read**: A list holds words of a note as they were at the count. They stay as private as the note was then, or as it is now, whichever is stricter.
+- **Smallest passage**: The unit in which touches are counted. Each line that is not empty belongs to the narrowest passage around it, and to no other.
+- **Where to look**: The note, folder or tag whose passages are counted. Not a **scope**, which belongs to a question.
 - **Context**: Notes explicitly chosen to help Jev interpret a question.

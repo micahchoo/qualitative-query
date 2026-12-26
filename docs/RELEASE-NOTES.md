@@ -1,3 +1,39 @@
+# 0.13.0
+
+**See what your questions leave out.** You have twenty interviews and some questions about them. Which passages did no question ever show you? Run **See what your questions leave out**, or select it in the menu of a note or a folder. A tab asks all your saved questions again, on your device, and lists the passages that nothing touched.
+
+A passage is touched in one of these ways:
+
+- a saved question shows it now, also as text near another passage
+- you included it in a question, or took it out
+- you marked it as read
+- you saved it in a note that **Save passages** made
+
+Under each passage that is touched, a line says how, and in which question. Passages that Jev judged and no question shows are in a list of their own.
+
+- You can look at one note, a folder, a tag, or the whole vault. The notes with nothing touched come first.
+- **Ask about it** opens the tab **Try a question** with the words of the passage. You see other passages near it, and you can write a question of your own. No note is made until you select **Save question**.
+- To look writes nothing in a note, and sends nothing to Jev.
+- The list stands still while you read. If your notes or questions change, a line says so, and **Look again** makes a new list.
+- The words of a private note, and the name of a private question, stay hidden until you ask for them. If you ask about a passage of a private note, nothing of it goes to Jev. Words that are not in the note any more are not shown, and you cannot ask about them.
+- A question that cannot be read, for example because of `limit: 500`, is named above the list with the reason.
+- The plugin does not know what you read without a question, and the list does not say what a passage is worth.
+- The first look asks each question once. With 200 questions and 5,000 notes, that took 15 to 30 seconds on our computer. You can go on working, or select **Stop**. The next look, also at another folder, takes less than a second, until a note changes.
+
+**Fixed: letters were split when you typed right after Remove.** If the note of the question was open in two panes, the plugin could write its line between two letters. Now it waits until you stop typing for a moment, 3 seconds at most. If you close Obsidian meanwhile, the choice is written first. **Keep note private** waits only while you type in that note, 1 second at most.
+
+**Fixed: a comment went along with the words that you ask about.** If you select a sentence with a comment, `%% … %%` or `<!-- … -->`, and select **Find what argues against this**, the comment stays out of the sentence. Passages still go to Jev as they stand in the note, with their comments.
+
+**Fixed: an empty question after a sync.** If another program replaced the note of a question, the question that the plugin shows by itself could stay empty until you opened the note again.
+
+**Fixed: a passage between two lists could be missing.** If a question showed nearby text, and that text went from one list to the next, a passage between the two lists was taken for shown, and it was not. Now it has its own place.
+
+**Fixed: two questions side by side could show a deleted line.** If the mark `#private` and a line went from a note together, and you selected **Look again** in the same moment, the tab showed the line. It now says that the passage changed.
+
+**Fixed:** if you put back the only passage that you had taken out, an empty line stayed at the end of the note. It now goes, but it stays where it keeps two paragraphs apart.
+
+Saved questions, choices, marks, settings, tabs and scores from versions 0.4.0 to 0.12.0 still load, and version 0.12.0 opens what 0.13.0 writes. Touch is tested in phone emulation, not on a phone.
+
 # 0.12.0
 
 **Find what argues against your answer.** You have a question, and you think that you know the answer. Below the question, select **Find what argues against your answer**, and write that answer in one sentence. The tab **Try a question** shows the passages in your notes that are near the sentence. You read them, and say which argue against it.

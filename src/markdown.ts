@@ -367,5 +367,6 @@ export function expandBlock(block: Block, blocks: Block[], adjacent = 0): Block 
     lineEnd: Math.max(...ordered.map((candidate) => candidate.lineEnd)),
     text,
     renderText: text,
+    parts: ordered,
   };
 }

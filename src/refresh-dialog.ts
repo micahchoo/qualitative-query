@@ -55,7 +55,7 @@ export class RefreshDialog extends Modal {
     this.backButton = button("Undo the last write", () => { void this.takeBack(); });
     button("Open the note", () => { this.close(); this.openNote(this.saved); });
     this.buttons();
-    this.listed = new ListedNotes(this.app, this.host.privacy, () => this.hide());
+    this.listed = new ListedNotes(this.app, this.host.privacy, this.host.texts, () => this.hide());
     void this.work("Comparing with the question…", async () => { await this.show(await this.look()); this.say(this.summary()); });
   }
 

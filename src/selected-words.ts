@@ -1,4 +1,5 @@
-import { TFile, type App } from "obsidian";
+import { TFile, type App, type Editor } from "obsidian";
+import { pieceWithoutComments } from "./comments";
 import type { NoteTexts } from "./note-texts";
 
 /**
@@ -19,6 +20,12 @@ const HOLDER = `.internal-embed, [${SHOWS_NOTE}]`;
 const FOREIGN = '[class*="block-language-"]:not(.block-language-qualitative-query), .embedded-backlinks, .dataview';
 /** Obsidian writes the number of a footnote. The note has its name. */
 const NUMBER = ".footnote-link, .footnote-ref, .footnote-backref";
+
+/** What is selected in an editor, without the comments of the note: nobody sees those on its page, and the words can go to Jev. */
+export function selectionOf(editor: Pick<Editor, "getSelection" | "getValue" | "getCursor" | "posToOffset">): string {
+  const selected = editor.getSelection(), text = editor.getValue(), from = editor.posToOffset(editor.getCursor("from")), to = editor.posToOffset(editor.getCursor("to"));
+  return text.slice(from, to) === selected ? pieceWithoutComments(text, from, to) : selected;
+}
 
 /** What is selected in `root`, now. The rest can wait, because the page can be drawn anew. */
 export function selectedIn(root: HTMLElement): { words: string; pieces: Piece[] } {

@@ -16,6 +16,7 @@ import { engine } from "./helpers";
 import { Fingerprints } from "../src/fingerprints";
 import { ReadMarks } from "../src/read-marks";
 import { DeviceReadStore } from "../src/read-store";
+import { OneInNote } from "../src/one-in-note";
 import { installObsidianDom } from "./dom";
 
 installObsidianDom();
@@ -60,8 +61,10 @@ export function open(notes: Record<string, string>, { jev = true, fence = FENCE,
     workspace: { getLeaf: () => ({ openFile: async (file: TFile) => { opened.push(file.path); } }), on: () => ({}), offref() {}, requestSaveLayout: Object.assign(() => {}, { run: () => undefined }) },
   } as unknown as App;
   const parsed = new Map<string, { text: string; blocks: ReturnType<typeof parseMarkdown> }>();
+  /** What the index has of a note that changed a moment ago. */
+  const behind = new Map<string, string>();
   const blocksForPath = (path: string) => {
-    const text = contents.get(path) ?? "";
+    const text = behind.get(path) ?? contents.get(path) ?? "";
     if (parsed.get(path)?.text !== text) { const blocks = parseMarkdown(path, text); recognize(parsed.get(path)?.blocks ?? [], blocks); parsed.set(path, { text, blocks }); }
     return parsed.get(path)!.blocks;
   };
@@ -85,7 +88,7 @@ export function open(notes: Record<string, string>, { jev = true, fence = FENCE,
   }, question => { for (const view of views) view.answered(question); }, async () => {});
   checks.use(client);
   const host: QueryViewHost = {
-    app, settings: { ...DEFAULT_SETTINGS }, marks: new ReadMarks(new DeviceReadStore(device), new Fingerprints(7)), client, texts, stopped: false, views, autoViews: new Map(), checks, scopes,
+    app, settings: { ...DEFAULT_SETTINGS }, marks: new ReadMarks(new DeviceReadStore(device), new Fingerprints(7)), client, texts, stopped: false, views, autoViews: new OneInNote(), checks, scopes,
     index: { whenReady: async () => {}, blocksForPath, unreadable: [], skipped: ["Queries"], get blocks() { return sources(); } } as unknown as QueryViewHost["index"],
     engine: engine(client, sources, path => readContextBlocks(app, path), "", cache, retrieve, checks, privacy, scopes), readAgain: async () => {},
     keepPrivate: async path => { await privacy.mark(files.get(path)!, update => process(files.get(path)!, update)); await (view.invalidate(), view.refresh()); return "marked"; },
@@ -98,6 +101,7 @@ export function open(notes: Record<string, string>, { jev = true, fence = FENCE,
   const button = (text: string) => Array.from(el.querySelectorAll<HTMLElement>("button")).find(value => value.textContent === text && !value.closest("[hidden], .qq-held"));
   return {
     /** From now on Obsidian does not read this note again. */
+    lagIndex: (path: string) => { behind.set(path, contents.get(path)!); },
     lag: (path: string) => { lagging.set(path, contents.get(path)!); },
     view, el, host, contents, unsaved, files, checks, scopes, created, opened, mount, rows, press, button,
     words: () => rows().map(row => row.querySelector(".qq-source-content")!.textContent!.replace(/ solitude.*/, "")),

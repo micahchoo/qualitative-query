@@ -6,6 +6,10 @@ export type Expansion = (candidate: Candidate, adjacent: number) => Block;
 /** One passage of the Selection as the reader sees it: the judgement, the block drawn for it, and what it hides. */
 export interface ShownPassage { judgement: Judgement; block: Block; covers: Judgement[] }
 
+const partsOf = (block: Block): readonly Block[] => block.parts ?? [block];
+/** Whether all words of `narrow` stand in `wide`. From one list to the next, nearby text passes over what is between them. */
+const covers = (wide: Block, narrow: Block): boolean => partsOf(narrow).every(part => partsOf(wide).some(whole => whole.path === part.path && whole.lineStart <= part.lineStart && whole.lineEnd >= part.lineEnd));
+
 /** The reader's order where they set one, then the automatic order. Array sort is stable, so ties keep their rank. */
 export function byPlace(a: Judgement, b: Judgement): number {
   if (a.place === undefined || b.place === undefined) return Number(a.place === undefined) - Number(b.place === undefined);
@@ -34,7 +38,6 @@ export function byPlace(a: Judgement, b: Judgement): number {
  */
 export function visibleSelection(judgements: readonly Judgement[], adjacent: number, expand?: Expansion): ShownPassage[] {
   const shown: ShownPassage[] = [], rank = new Map(judgements.map((judgement, index) => [judgement, index]));
-  const covers = (wide: Block, narrow: Block) => wide.path === narrow.path && wide.lineStart <= narrow.lineStart && wide.lineEnd >= narrow.lineEnd;
   const ordered = judgements.some(judgement => judgement.place !== undefined);
   const isNew = (judgement: Judgement) => ordered && judgement.place === undefined && !judgement.manuallyIncluded;
   for (const judgement of [...judgements].sort((a, b) => Number(isNew(a)) - Number(isNew(b)))) {

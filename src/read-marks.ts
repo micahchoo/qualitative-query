@@ -1,6 +1,7 @@
 import { cooperative } from "./cooperative";
 import type { Fingerprints } from "./fingerprints";
 import { markOf, newsOf, nothingNew, type AnswerNow, type KnownVault, type News, type ReadAnswer } from "./news";
+import type { Block } from "./types";
 import type { ReadStore } from "./read-store";
 
 /** Questions whose marks stay in memory, and marks that can be taken back. */
@@ -12,6 +13,8 @@ const MAX_HELD = 100;
  * Only a press makes, moves or removes a mark. To look at a question changes nothing here, in whatever way it is shown.
  */
 export class ReadMarks {
+  /** How often a mark was made, taken back or forgotten since Obsidian started. */
+  changes = 0;
   private turn: Promise<unknown> = Promise.resolve();
   private readonly held = new Map<number, ReadAnswer | undefined>();
   private known?: KnownVault;
@@ -28,6 +31,16 @@ export class ReadMarks {
     });
   }
 
+  /** Whether these words were in an answer of this question that the reader marked. Undefined when they marked none. */
+  wasRead(question: string): Promise<((block: Block) => boolean) | undefined> {
+    return this.inTurn(async () => {
+      const read = await this.read(this.prints.text(question));
+      if (!read) return undefined;
+      const words = new Set([...read.last.map(({ words }) => words), ...read.older.map(([words]) => words)]);
+      return block => words.has(this.prints.passage(block));
+    });
+  }
+
   /** The reader read this answer. False when it holds nothing that they had not marked already. */
   mark(question: string, answer: AnswerNow): Promise<boolean> {
     return this.inTurn(async () => {
@@ -37,7 +50,7 @@ export class ReadMarks {
       if (!known) { await this.store.clear(); this.held.clear(); this.undo.clear(); }
       const next = await cooperative(markOf(known && before, known, answer, this.clock(), this.prints), undefined, true);
       await this.store.put(key, next.read, next.known);
-      this.hold(key, next.read); this.known = next.known;
+      this.hold(key, next.read); this.known = next.known; this.changes++;
       this.undo.delete(key); this.undo.set(key, { made: next.read, before: known && before });
       if (this.undo.size > MAX_HELD) this.undo.delete(this.undo.keys().next().value!);
       return true;
@@ -51,14 +64,14 @@ export class ReadMarks {
       const key = this.prints.text(question), last = this.undo.get(key);
       if (!last) return false;
       await this.store.restore(key, last.before);
-      this.hold(key, last.before); this.undo.delete(key);
+      this.hold(key, last.before); this.undo.delete(key); this.changes++;
       return true;
     });
   }
 
   size(): Promise<{ questions: number; bytes: number }> { return this.inTurn(() => this.store.size()); }
   forgetAll(): Promise<void> {
-    return this.inTurn(async () => { await this.store.clear(); this.held.clear(); this.undo.clear(); this.known = undefined; });
+    return this.inTurn(async () => { await this.store.clear(); this.held.clear(); this.undo.clear(); this.known = undefined; this.changes++; });
   }
   close(): Promise<void> { return this.inTurn(() => this.store.close()); }
 

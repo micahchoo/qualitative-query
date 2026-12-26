@@ -1,3 +1,4 @@
+import { withoutComments } from "./comments";
 import { displayText } from "./markdown";
 import { sharedWords } from "./search";
 import type { ShownPassage } from "./selection";
@@ -57,7 +58,7 @@ export const LONGEST = 600;
  * The words of a selected text in one line, without the signs that begin a line and without block IDs. Links stay as they
  * are written: by them the plugin knows that the words name a private note.
  */
-export const sentenceFrom = (selected: string): string => selected.replace(/%%[^]*?%%/g, " ").split(/\r?\n/)
+export const sentenceFrom = (selected: string): string => withoutComments(selected).split(/\r?\n/)
   .map(line => line.replace(/^(?:\s*(?:>|#{1,6}(?=\s)|[-*+](?=\s)|\d+[.)](?=\s)|\[[^\]]\](?=\s)))+/, "").replace(/\s\^[A-Za-z0-9-]+\s*$/, "").trim()).filter(Boolean).join(" ");
 /** A passage that says the sentence and nothing more, such as the one that it was taken from. Nobody has to judge that. */
 export function repeats(sentence: string, block: Block): boolean {

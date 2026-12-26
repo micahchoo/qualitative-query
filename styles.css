@@ -142,15 +142,15 @@
 .qq-saved-note { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25em 0.75em; overflow-wrap: anywhere; }
 /* Two questions side by side. All of it scrolls, except the bar that says what happened. */
 /* The own bar stands over the top of the list, and the status bar of Obsidian over the end. What is scrolled into sight comes to stand between them. */
-.view-content.qq-pair { container-type: inline-size; padding: 0 0 var(--size-4-8); scroll-padding: 7em 0 2.5em; overflow-y: auto; }
-.qq-pair [hidden] { display: none; }
+.view-content:is(.qq-pair, .qq-untouched) { container-type: inline-size; padding: 0 0 var(--size-4-8); scroll-padding: 7em 0 2.5em; overflow-y: auto; }
+:is(.qq-pair, .qq-untouched) [hidden] { display: none; }
 .qq-pair-top { padding: var(--size-4-3) var(--size-4-4) 0; }
 .qq-pair-side { display: grid; grid-template-columns: 4em minmax(0, 1fr) auto; align-items: center; gap: 0 0.5em; margin-bottom: 0.4em; }
 .qq-pair-about { grid-column: 2 / -1; overflow-wrap: anywhere; }
-.qq-pair .qq-pair-pick { width: 100%; height: auto; min-height: var(--input-height); justify-content: start; text-align: start; white-space: normal; font-weight: var(--font-semibold); }
+:is(.qq-pair, .qq-untouched) .qq-pair-pick { width: 100%; height: auto; min-height: var(--input-height); justify-content: start; text-align: start; white-space: normal; font-weight: var(--font-semibold); }
 /* The full words stand above the lists. */
 .qq-pair-pick > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-.qq-pair button[aria-disabled="true"] { opacity: 0.4; cursor: default; box-shadow: none; }
+:is(.qq-pair, .qq-untouched) button[aria-disabled="true"] { opacity: 0.4; cursor: default; box-shadow: none; }
 .qq-pair-now { position: sticky; z-index: 1; top: 0; display: flex; align-items: center; gap: 0.5em; padding: var(--size-4-2) var(--size-4-4); background: var(--background-primary); border-bottom: 1px solid var(--background-modifier-border); }
 /* Two lines, whatever it says, so that the lists do not move when the words change. */
 .qq-pair-status { flex: 1; min-width: 0; margin: 0; line-height: 1.4; min-height: 2.8em; overflow-wrap: anywhere; }
@@ -160,7 +160,7 @@
 .qq-pair-group { margin-top: 0.75em; min-width: 0; }
 .qq-pair-group > summary { font-weight: var(--font-semibold); }
 .qq-pair-words { margin: 0.25em 0; overflow-wrap: anywhere; }
-.qq-pair .qq-change-acts button { height: auto; min-height: var(--input-height); white-space: normal; }
+:is(.qq-pair, .qq-untouched) .qq-change-acts button { height: auto; min-height: var(--input-height); white-space: normal; }
 @container (min-width: 640px) { .qq-pair-apart { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 2em; align-items: start; } }
 @container (max-width: 480px) {
   .qq-pair-side { grid-template-columns: minmax(0, 1fr) auto; }
@@ -168,11 +168,19 @@
   .qq-pair-now { flex-wrap: wrap; }
   .qq-pair-status { flex-basis: 100%; }
 }
-.is-phone .qq-pair button { width: auto; }
-.is-phone .qq-pair .qq-pair-pick { width: 100%; }
+.is-phone :is(.qq-pair, .qq-untouched) button { width: auto; }
+.is-phone :is(.qq-pair, .qq-untouched) .qq-pair-pick { width: 100%; }
 /* The bar of the app stands over the end of the page. */
-.is-phone .view-content.qq-pair { padding-bottom: 7em; scroll-padding-bottom: 7em; }
-.is-mobile .qq-pair button { min-height: 44px; }
-.is-mobile .qq-pair summary { padding-block: 12px; min-height: 44px; box-sizing: border-box; }
-.is-mobile .qq-pair .qq-change-path a { display: inline-flex; align-items: center; min-height: 44px; }
-.qq-pair :is(button, summary, a):focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 1px; border-radius: var(--radius-s); }
+.is-phone .view-content:is(.qq-pair, .qq-untouched) { padding-bottom: 7em; scroll-padding-bottom: 7em; }
+.is-mobile :is(.qq-pair, .qq-untouched) button { min-height: 44px; }
+.is-mobile :is(.qq-pair, .qq-untouched) summary { padding-block: 12px; min-height: 44px; box-sizing: border-box; }
+.is-mobile :is(.qq-pair, .qq-untouched) .qq-change-path a { display: inline-flex; align-items: center; min-height: 44px; }
+:is(.qq-pair, .qq-untouched) :is(button, summary, a):focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 1px; border-radius: var(--radius-s); }
+
+.qq-untouched-top { display: flex; flex-wrap: wrap; gap: 0.5em; padding: var(--size-4-3) var(--size-4-4) 0; }
+.qq-untouched .qq-untouched-top .qq-pair-pick { flex: 1 1 14em; width: auto; min-width: 0; overflow-wrap: anywhere; }
+.qq-untouched-top > button { height: auto; min-height: var(--input-height); white-space: normal; }
+.qq-untouched-note > summary { font-weight: var(--font-normal); }
+.qq-untouched-name { font-weight: var(--font-semibold); overflow-wrap: anywhere; margin-inline-end: 0.75em; }
+.qq-untouched-above { white-space: pre-wrap; overflow-wrap: anywhere; }
+.qq-untouched .qq-untouched-which { height: auto; padding: 0 0.5em; font-size: inherit; }

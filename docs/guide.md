@@ -497,11 +497,60 @@ The tab shows the place of a passage in each answer. It does not show scores. Je
 
 ### When something changes
 
-The list stands still while you read it. If a note, a choice or a question changes the result, a line says so. Select **Look again** for the new list. **Save** and the lists always belong together: if the result is not the one on the screen, nothing is saved, and you see the new list first.
+The list stands still while you read it. If a note, a choice or a question changes the result, a line says so. Select **Look again** for the new list. If a passage changed in that same moment, its row says so and does not show the words. **Save** and the lists always belong together: if the result is not the one on the screen, nothing is saved, and you see the new list first.
 
 If a note becomes private, its words go from the tab as soon as Obsidian notices the mark. What you type in Obsidian counts before it is saved. This is also so if the note got another name or folder before. If a note goes away, its words go too, because the plugin cannot know whether it is private now. They come back when the same note is there again. If one of the questions is private, the tab says so, and the note that you save is private too.
 
 After a restart the tab comes back with the same two questions. Obsidian keeps the path of the note and a fingerprint of the words, not the words.
+
+## See what your questions leave out
+
+Each question goes from your words to the notes. This tab goes the other way: from a note, a folder or a tag to the questions. It lists the passages that no question touched.
+
+1. Open a note, and run **See what your questions leave out**. Or select it in the menu of a note or a folder, in the list of files.
+2. Read the list. Of one note, you see the passages at once. Of a folder, you see the names of the notes, and the ones with nothing touched come first. Select a name to see its passages.
+3. Select **Ask about it** at a passage that you want to follow.
+
+To look at another place, select the name of the place at the top of the tab. You can choose a note, a folder, a tag or the whole vault. If no note is open, the command shows this choice first.
+
+### What “touched” means
+
+| Touched | When |
+| --- | --- |
+| A question shows it | The question stands in a note, and it shows the passage now, within its limit and minimum score. Questions in **Skip folders** count too. |
+| A question shows it as nearby text | The words stand there only because the question shows text near another passage (`adjacent`), or lines above an item of a list. |
+| You included it, or took it out | The note of the question holds your choice. This is so also if the question looks in another folder now. |
+| You marked it as read | You selected **Mark as read** in a question, on this device, and the words are still the same. |
+| You saved it | A note that **Save passages** made has a link to it. |
+
+- **Only Jev judged** is a list of its own. Jev gave the passage a score, and no question shows it. So you did not see it there.
+- What a question showed last month is not stored. The tab asks each question anew, so an old question counts for what it shows today, and for your choices, marks and saved notes.
+- Words that you only try do not count. Save the question first.
+- A question that cannot be asked is named above the list, with the reason, and does not count. Neither do your choices in it. Examples are a missing context note, `limit: 500`, or a line that the plugin does not know.
+- If you change the words or rules of a question, the choices that you made before do not count. They belong to the older question.
+- A passage that you read in the note itself, without a question, is not touched. The plugin cannot know about it.
+
+“2 questions find it and do not show it” means that the passage matches, but others come before it. Raise the limit of a question to see more.
+
+### How passages are counted
+
+Two questions can cut a text in two ways: one shows a whole list, and the other one item of it. So the tab counts the smallest passages. Each line belongs to one of them. If a question shows the whole list, each of its items is touched. Headings are not counted, and neither are comments (`%% … %%` and `<!-- … -->`), because a page does not show them.
+
+### Ask about a passage
+
+**Ask about it** opens the tab **Try a question** with the words of the passage, up to 600 characters. Local search shows that passage and others near it. Change the words to a question of your own, then select **Save question**. No note is made before that, and nothing goes to Jev unless you press **Check**. If the passage comes from a private note, first select **Show its words**. Jev gets nothing of the try.
+
+### What stays hidden
+
+The words of a private note are not shown until you select **Show its words**. If the question or the saved note is private, the line says “A private question”, and **Show which** gives its name. If a note becomes private while the tab is open, its words go from the tab. If the mark goes away later, they stay hidden until you select **Look again**.
+
+The list holds the words from the moment of the count. If a note does not have some of them any more, the tab does not show them for the first time, and you cannot ask about them.
+
+### When something changes
+
+The list stands still while you read it. If a note, a question, a choice or a setting changes, a line says that the list is from before. Select **Look again** for the new list. After a restart the tab comes back with the same place, and counts again.
+
+The first look asks all your questions, and says how far it is. With 200 questions and 5,000 notes this took 15 to 30 seconds on our computer. **Stop** ends it, and so does closing the tab. The next look is quick until a note changes.
 
 ## Refresh a saved selection
 

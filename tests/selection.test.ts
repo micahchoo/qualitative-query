@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { visibleSelection } from "../src/selection";
-import { parseMarkdown } from "../src/markdown";
+import { expandBlock, parseMarkdown } from "../src/markdown";
 import type { Block, Judgement } from "../src/types";
 
 const blocks = parseMarkdown("source.md", "First passage.\n\nSecond passage.\n\nThird passage.");
@@ -40,4 +40,10 @@ describe("the Selection", () => {
   it("a passage that was hidden when the order was set stays hidden", () => {
     expect(visibleSelection([judge(blocks[0], { place: 0 }), judge(blocks[1], { place: 1, under: true })], 1, wholeNote)).toHaveLength(1);
   });
+});
+
+it("does not hide a passage that stands between two lists whose items are shown together", () => {
+  const blocks = parseMarkdown("a.md", "- One\n- Two\n\n> Between the lists.\n\n- Three"), judged = blocks.map((block, i) => ({ candidate: { ...block, lexicalScore: 1 }, score: 1 - i / 10, contribution: "other" as const, scores: {} }));
+  const wanted = judged.filter(({ candidate }) => /Two|Between/.test(candidate.text)), shown = visibleSelection(wanted, 1, (candidate, adjacent) => expandBlock(candidate, blocks, adjacent));
+  expect(shown.map(({ judgement }) => judgement.candidate.text)).toEqual(["- Two", "> Between the lists."]); expect(shown[0].block.text).not.toContain("Between");
 });

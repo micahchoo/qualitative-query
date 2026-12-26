@@ -197,6 +197,12 @@ describe("the person's note", () => {
     expect(again.replace(/^<!--.*-->\n/gm, "")).toBe("Above.  \nMine. \n\n\nBelow.  \n\n");
     expect(updateChoices(updateChoices(again, spec, [putBack]), other, [putBack])).toBe("Above.  \nMine. \n\nBelow.  \n\n");
   });
+  it.each([["", "a line of a sync\n"], ["Good night.\n\n", "one\n\ntwo"], ["Good night.\r\n", "\r\nA paragraph\r\n"], ["\n", "one"]])("leaves no empty line of its own between %j and %j", (mine, later) => {
+    expect(updateChoices(updateChoices(mine, spec, [remove]) + later, spec, [putBack])).toBe(mine + later);
+  });
+  it("does not make one paragraph of the last one and of what a sync wrote behind the comment", () => {
+    for (const mine of ["Good night.\n", "Good night."]) expect(parseMarkdown("a.md", updateChoices(updateChoices(mine, spec, [remove]) + "a line of a sync\n", spec, [putBack])).map(block => block.text)).toEqual(["Good night.", "a line of a sync"]);
+  });
   it("gives back the last line break 0.3.15 wrote", () => {
     const review = `<!-- qualitative-query-inclusions: ${encodeURIComponent(JSON.stringify({ key: "k", entries: [] }))} -->`;
     expect(updateChoices(`Mine.\n\n${review}\n`, spec, [putBack])).toBe("Mine.\n");

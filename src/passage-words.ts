@@ -1,4 +1,4 @@
-import { GONE } from "./went-private";
+import { CHANGED, GONE } from "./went-private";
 
 /** A longer passage is folded behind its beginning. */
 const LONG = 280;
@@ -15,8 +15,8 @@ export interface Words {
 /** The words of a passage as plain text. `open`: the folds that the person had opened before the list was drawn again. */
 export function showWords(parent: HTMLElement, { key, secret, words }: Words, open: ReadonlySet<string | undefined>): void {
   if (secret !== undefined) {
-    parent.createDiv({ cls: "qq-warning", text: secret === GONE ? "The note is not there now, so nobody can tell whether it is private. Its words are not shown here." : `This note is private: ${secret}. Its words are not shown here.` });
-    if (words) fold(parent, `secret ${key}`, "Show its words", words, open);
+    parent.createDiv({ cls: "qq-warning", text: secret === GONE ? "The note is not there now, so nobody can tell whether it is private. Its words are not shown here." : secret === CHANGED ? "This passage changed just now. Its words are not shown here." : `This note is private: ${secret}. Its words are not shown here.` });
+    if (words && secret !== CHANGED) fold(parent, `secret ${key}`, "Show its words", words, open);
   } else if (words) {
     const text = words();
     if (text.length <= LONG) parent.createDiv({ cls: "qq-change-words", text });

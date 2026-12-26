@@ -11,20 +11,22 @@ import { isBlank, readable, sameWording, type Wording } from "./wording";
 const READ_MS = 2_000;
 const FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*(.*?)[ \t]*$/;
 
+/** What stands before a fence in a list: more space than a fence can have elsewhere, or the sign of the item. */
+const DEEP = /^((?:[ \t]*(?:[-*+]|\d+[.)])[ \t]+)+|[ \t]{4,})(?=[`~]{3})/;
 /**
  * The questions that a note asks, each as what stands between its fences. Not those in a comment, in the properties or
  * in the code block of another language: there they are only text.
  */
-export function blocksIn(note: string): string[] {
+export function blocksIn(note: string, /** Also a block that stands deep in a list. */ inLists = false): string[] {
   const text = note.replace(/\r\n?/g, "\n"), blocks: string[] = [];
-  let fence: { sign: string; lines?: string[] } | undefined, /** What ends the comment that this line stands in. */ comment: string | undefined;
+  let fence: { sign: string; deep: number; lines?: string[] } | undefined, /** What ends the comment that this line stands in. */ comment: string | undefined;
   for (const raw of text.slice(CLOSED.exec(text)?.[0].length ?? 0).split("\n")) {
-    const line = raw.replace(/^(?: {0,3}>[ \t]?)+/, ""), [, sign, language] = FENCE.exec(line) ?? [];
+    const quoted = raw.replace(/^(?: {0,3}>[ \t]?)+/, ""), deep = !inLists ? 0 : fence ? Math.min(fence.deep, /^[ \t]*/.exec(quoted)![0].length) : DEEP.exec(quoted)?.[1].length ?? 0, line = quoted.slice(deep), [, sign, language] = FENCE.exec(line) ?? [];
     if (fence) {
       if (sign && !language && sign.startsWith(fence.sign)) { if (fence.lines) blocks.push(fence.lines.join("\n")); fence = undefined; } else fence.lines?.push(line);
       continue;
     }
-    if (sign && !(sign.startsWith("`") && language.includes("`"))) { fence = { sign, ...(!comment && /^(?:qualitative-query|qq)$/.test(language) ? { lines: [] } : {}) }; continue; }
+    if (sign && !(sign.startsWith("`") && language.includes("`"))) { fence = { sign, deep, ...(!comment && /^(?:qualitative-query|qq)$/.test(language) ? { lines: [] } : {}) }; continue; }
     // A comment goes on over other lines only when it begins a line. Inside a line it can stand in the words of a question.
     const opens = comment ? undefined : /^ {0,3}(%%|<!--)/.exec(line)?.[1], end = comment ?? (opens && (opens === "%%" ? "%%" : "-->"));
     if (end) comment = line.slice(opens ? line.indexOf(opens) + opens.length : 0).includes(end) ? undefined : end;

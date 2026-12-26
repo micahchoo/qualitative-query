@@ -8,10 +8,11 @@ import { RefreshDialog } from "./refresh-dialog";
 import { isSaved } from "./saved-note";
 import { Fingerprints } from "./fingerprints";
 import { NoteTexts } from "./note-texts";
+import { OneInNote } from "./one-in-note";
 import { onePress } from "./one-press";
 import { insertInNote, openEditors, openInFront, panesSay } from "./open-note";
 import { LastingChoices } from "./lasting-choices";
-import { notesOf, selectedIn } from "./selected-words";
+import { notesOf, selectedIn, selectionOf } from "./selected-words";
 import { PrivateNotes } from "./private-notes";
 import { askedKey, Scopes } from "./scope";
 import { MarkdownView, Notice, Plugin, TFile, TFolder, type MarkdownPostProcessorContext, type TAbstractFile } from "obsidian";
@@ -22,19 +23,21 @@ import { ReadMarks } from "./read-marks";
 import { DeviceReadStore } from "./read-store";
 import { ScoreCache } from "./score-cache";
 import { VaultIndex } from "./indexer";
-import { QUERY_FENCE } from "./query";
+import { isPassage } from "./query";
 import { JevClient } from "./jev";
 import { QueryEngine } from "./engine";
 import { QueryView } from "./query-view";
+import { TypingPause } from "./typing-pause";
 import { DEFAULT_SETTINGS, SettingsTab, normalizeSettings, type Settings } from "./settings";
 import { scoreNamespace } from "./score-identity";
-import { withoutBlockIds } from "./markdown";
 import { LONGEST, sentenceFrom } from "./against";
 import { choicesFor } from "./manual-selection";
 import { AGAINST, isBlank, newWording, specOf, wordingOf } from "./wording";
 import { againstStateOf, renamedIn, stateOf, type ClosedTries, type TriesState } from "./tries";
 import { closedNotice, TRY_VIEW, TryView } from "./try-view";
 import { PAIR_VIEW, PairView } from "./pair-view";
+import { SEE_UNTOUCHED, UNTOUCHED_VIEW, UntouchedView } from "./untouched-view";
+import type { Place } from "./untouched";
 import { Questions, type OpenTry, type Question } from "./questions";
 import type { Block, QuerySpec } from "./types";
 
@@ -64,11 +67,13 @@ export default class QualitativeQueryPlugin extends Plugin {
       return file instanceof TFile ? this.texts.read(file, true) : undefined;
     },
     save: async (key, score) => { await this.scoreCache?.set(key, score); },
-  }, question => { for (const view of this.views) view.answered(question); this.pairsOutdated(); });
+  }, question => { for (const view of this.views) view.answered(question); this.listsOutdated(); });
   stopped = false;
   readonly views = new Set<QueryView>();
   readonly pairs = new Set<PairView>();
-  readonly autoViews = new Map<string, QueryView>();
+  readonly untouched = new Set<UntouchedView>();
+  /** The question that a note asks by its name, once in each page of it. */
+  readonly autoViews = new OneInNote();
   private refreshTimer?: number;
   private scopeTimer?: number;
   private fileTimers = new Map<string, number>();
@@ -80,6 +85,8 @@ export default class QualitativeQueryPlugin extends Plugin {
   private corpus: Block[] = [];
   /** The text each query note had when its choices were last written. */
   private readonly choiceWrites = new Map<string, string>();
+  private readonly pause = new TypingPause(path => openEditors(this.app, path).length > 0);
+  private readonly writesUnderWay = new Set<Promise<unknown>>();
   private readonly lastingChoices = new LastingChoices(this.app, (file, update) => this.putChoices(file, update), path => openEditors(this.app, path), (file, disk) => panesSay(this.app, file, disk));
 
   async onload(): Promise<void> {
@@ -90,10 +97,11 @@ export default class QualitativeQueryPlugin extends Plugin {
     }), () => downloadEmbeddings(this.app.vault.adapter, this.pluginDirectory()));
     this.addCommand({ id: "build-query", name: "Ask your vault", callback: () => this.askVault() });
     this.addCommand({ id: "two-questions", name: "Put two questions side by side", callback: () => { void this.openPair(); } });
+    this.addCommand({ id: "untouched", name: SEE_UNTOUCHED, callback: () => { void this.openUntouched(this.placeOf(this.app.workspace.getActiveFile())); } });
     this.addCommand({ id: "try-question", name: "Try a question", callback: () => { void this.openTry(); } });
     this.addCommand({ id: "against-sentence", name: AGAINST_SENTENCE, callback: () => this.againstSelection() });
     this.registerEvent(this.app.workspace.on("editor-menu", (menu, editor, { file }) => {
-      const words = editor.getSelection();
+      const words = selectionOf(editor);
       if (file && words.trim()) menu.addItem(item => item.setTitle("Find what argues against this").setIcon("scale").onClick(() => this.againstSentence(words, [file.path])));
     }));
     this.register(onePress(this.addRibbonIcon("search", "Ask your vault", () => this.askVault())));
@@ -134,14 +142,13 @@ export default class QualitativeQueryPlugin extends Plugin {
     this.registerMarkdownPostProcessor((el, ctx) => {
       if (el.closest(".qq-view") || !this.inQueryFolder(ctx.sourcePath)) return;
       const key = `${ctx.docId}:${ctx.sourcePath}`;
-      if (this.autoViews.has(key)) return;
       if (el.querySelector(".qq-view, .block-language-qualitative-query, .block-language-qq")) return;
-      const view = this.mount(el.createDiv({ cls: "qq-auto-view" }), ctx, undefined, key);
-      this.autoViews.set(key, view);
+      this.autoViews.offer(key, el, () => this.mount(el.createDiv({ cls: "qq-auto-view" }), ctx, undefined, key));
     });
     // Obsidian fills a tab of an earlier session as soon as it knows this kind, so all that it needs is there by now.
     this.registerView(TRY_VIEW, leaf => new TryView(leaf, this));
     this.registerView(PAIR_VIEW, leaf => new PairView(leaf, this));
+    this.registerView(UNTOUCHED_VIEW, leaf => new UntouchedView(leaf, this));
     this.privacy.origins.changed = () => { void this.app.workspace.requestSaveLayout(); };
     for (const event of this.privacy.origins.watch(this.app.vault)) this.registerEvent(event);
     // Until the layout is ready, Obsidian has not listed the vault: a scan finds no notes, and every
@@ -162,6 +169,12 @@ export default class QualitativeQueryPlugin extends Plugin {
     } });
     this.registerEvent(this.app.workspace.on("file-menu", (menu, file) => {
       if (file instanceof TFile && this.isSavedNote(file)) menu.addItem(item => item.setTitle(SEE_CHANGES).setIcon("git-compare").onClick(() => this.openRefresh(file)));
+      const place = this.placeOf(file);
+      if (place) menu.addItem(item => item.setTitle(SEE_UNTOUCHED).setIcon("scan-search").onClick(() => { void this.openUntouched(place); }));
+    }));
+    this.registerEvent(this.app.workspace.on("quit", tasks => {
+      this.pause.end();
+      for (const write of this.writesUnderWay) tasks.addPromise(write.catch(() => undefined));
     }));
     // The links of a new saved note are known a moment after it was made.
     this.registerEvent(this.app.metadataCache.on("resolve", file => { if (file.path.startsWith(`${BAKED_FOLDER}/`)) for (const view of this.views) view.readChanged(); }));
@@ -205,7 +218,7 @@ export default class QualitativeQueryPlugin extends Plugin {
   private againstSelection(): void {
     const view = this.app.workspace.getActiveViewOfType(MarkdownView), path = view?.file?.path;
     // An editor holds the text of its note and nothing else: an embed is a link there. A page can show words of any note.
-    if (!view || view.getMode() === "source") { this.againstSentence(view?.editor.getSelection() ?? "", path === undefined ? undefined : [path]); return; }
+    if (!view || view.getMode() === "source") { this.againstSentence(view ? selectionOf(view.editor) : "", path === undefined ? undefined : [path]); return; }
     const { words, pieces } = selectedIn(view.containerEl);
     void this.privacy.look().then(() => path === undefined ? undefined : notesOf(pieces, path, this.app, this.texts, path => this.privacy.why(path) !== undefined)).catch(() => undefined).then(from => this.againstSentence(words, from));
   }
@@ -221,8 +234,27 @@ export default class QualitativeQueryPlugin extends Plugin {
     const leaf = this.app.workspace.getLeavesOfType(TRY_VIEW).find(({ view }) => view instanceof TryView && view.showTry(key));
     if (leaf) void this.app.workspace.revealLeaf(leaf);
   }
-  triesChanged(): void { this.pairsOutdated(); }
-  private pairsOutdated(): void { for (const pair of this.pairs) pair.outdated(); }
+  triesChanged(): void { for (const pair of this.pairs) pair.outdated(); }
+  /** The tabs that show answers of saved questions beside something else. */
+  private listsOutdated(): void { for (const list of [...this.pairs, ...this.untouched]) list.outdated(); }
+
+  /** Without a place, the person chooses one in the tab. */
+  private async openUntouched(place?: Place): Promise<void> {
+    const { workspace } = this.app, leaf = workspace.getLeavesOfType(UNTOUCHED_VIEW)[0] ?? workspace.getLeaf("tab");
+    if (!(leaf.view instanceof UntouchedView)) await leaf.setViewState({ type: UNTOUCHED_VIEW, active: true });
+    await workspace.revealLeaf(leaf);
+    if (!(leaf.view instanceof UntouchedView)) return;
+    if (place) await leaf.view.lookAt(place); else leaf.view.pick();
+  }
+  private placeOf(file: TAbstractFile | null): Place | undefined {
+    if (file instanceof TFolder) return file.path === "/" ? { folder: "" } : this.index.excludes(file.path) ? undefined : { folder: file.path };
+    return file instanceof TFile && file.extension === "md" && !this.index.excludes(file.path) ? { note: file.path } : undefined;
+  }
+  /** The words of a passage, as the words to search with. They are private as long as their note is. */
+  askAbout(words: string, path: string): void {
+    const all = sentenceFrom(words), question = all.length > LONGEST ? all.slice(0, LONGEST).replace(/\s+\S*$/, "") : all;
+    void this.openTry(stateOf(newWording({ question }), "", this.privacy.origins.beginAll([path])));
+  }
 
   /** Without a question: the one on the screen, if there is one, in the tab that is open or in a new one. */
   async openPair(first?: Question): Promise<void> {
@@ -287,7 +319,7 @@ export default class QualitativeQueryPlugin extends Plugin {
     // Listen first, so a change during the scan is not missed.
     this.registerEvent(this.app.vault.on("create", file => this.scheduleIndex(file)));
     this.registerEvent(this.app.vault.on("modify", file => { this.privacy.changed(file.path); if (file instanceof TFile) void this.texts.saved(file); this.modified(file); }));
-    this.registerEvent(this.app.workspace.on("editor-change", (editor, { file }) => { if (file) { const text = editor.getValue(); this.texts.typed(file.path, text); this.privacy.typed(file.path, text); this.lastingChoices.shows(file.path, editor, text); } this.checks.revision++; }));
+    this.registerEvent(this.app.workspace.on("editor-change", (editor, { file }) => { if (file) { const text = editor.getValue(); this.texts.typed(file.path, text); this.privacy.typed(file.path, text); this.lastingChoices.shows(file.path, editor, text); this.pause.typed(file.path); } this.checks.revision++; }));
     this.texts.takeOpen();
     // Obsidian reads a note some time after it is written, and what it reads is a second witness of the mark.
     this.registerEvent(this.app.metadataCache.on("changed", file => { this.privacy.origins.touched(file.path); if (this.privacy.reread(file.path)) { this.invalidateViews(); this.scheduleQueries(); } else if (this.scopes.reread(file)) this.scopeChanged(); }));
@@ -321,7 +353,9 @@ export default class QualitativeQueryPlugin extends Plugin {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return `${path} is not there now. Nothing was marked.`;
     try {
-      const marked = this.privacy.mark(file, update => insertInNote(this.app, file, update));
+      // It counts as private from this moment, also while the write waits.
+      const marked = this.privacy.mark(file, async update => { await this.pause.restBriefly(file.path); await insertInNote(this.app, file, update); });
+      this.beforeQuit(marked);
       this.checks.revision++;
       return `${path} is private now: ${await marked}. The note does not go to Jev from now on. To undo this, delete that word.`;
     } catch (error) { return `Could not mark ${path}, so it is not private. ${error instanceof Error ? error.message : String(error)}`; }
@@ -395,12 +429,7 @@ export default class QualitativeQueryPlugin extends Plugin {
     const source = this.index.blocks;
     if (source !== this.corpusSource) {
       this.corpusSource = source;
-      this.corpus = source.filter(block => {
-        if (QUERY_FENCE.test(block.text)) return false;
-        const words = withoutBlockIds(block.text).trim();
-        // The mark alone is no passage.
-        return words && !/^#[^\s#]*private[^\s#]*$/i.test(words);
-      });
+      this.corpus = source.filter(isPassage);
     }
     return this.corpus;
   }
@@ -425,9 +454,18 @@ export default class QualitativeQueryPlugin extends Plugin {
    * the searched folders qualifies; elsewhere the write is a source edit like any other.
    */
   async writeChoices(file: TFile, update: (text: string) => string, from?: QueryView): Promise<void> {
-    await this.putChoices(file, text => { const next = update(text); this.lastingChoices.made(file.path, text, next, update); return next; });
+    const write = this.pause.rest(file.path).then(() => this.putChoices(file, text => { const next = update(text); this.lastingChoices.made(file.path, text, next, update); return next; }));
+    this.beforeQuit(write);
+    await write;
     for (const view of this.views) if (view !== from && view.path === file.path) void view.choicesChanged();
-    this.pairsOutdated();
+    this.listsOutdated();
+  }
+
+  /** Obsidian does not close before this is written. Each write that waits for a pause must come here. */
+  private beforeQuit(write: Promise<unknown>): void {
+    this.writesUnderWay.add(write);
+    const over = () => { this.writesUnderWay.delete(write); };
+    write.then(over, over);
   }
 
   private async putChoices(file: TFile, update: (text: string) => string): Promise<void> {
@@ -442,7 +480,7 @@ export default class QualitativeQueryPlugin extends Plugin {
   private async keepChoices(file: TFile): Promise<void> {
     if (!await this.lastingChoices.look(file)) return;
     for (const view of this.views) if (view.path === file.path) void view.choicesChanged();
-    this.pairsOutdated();
+    this.listsOutdated();
   }
 
   private modified(file: TAbstractFile): void {
@@ -465,7 +503,7 @@ export default class QualitativeQueryPlugin extends Plugin {
   private invalidateViews(): void {
     this.checks.revision++;
     for (const view of this.views) view.invalidate();
-    this.pairsOutdated();
+    this.listsOutdated();
   }
 
   private async scan(): Promise<void> {
@@ -502,7 +540,7 @@ export default class QualitativeQueryPlugin extends Plugin {
     this.refreshTimer = window.setTimeout(() => {
       this.look();
       for (const view of this.views) void view.refresh();
-      this.pairsOutdated();
+      this.listsOutdated();
     }, 300);
   }
 
@@ -510,13 +548,13 @@ export default class QualitativeQueryPlugin extends Plugin {
     this.stopped = true;
     window.clearTimeout(this.refreshTimer); window.clearTimeout(this.scopeTimer);
     for (const timer of this.fileTimers.values()) window.clearTimeout(timer);
-    this.fileTimers.clear(); this.choiceWrites.clear(); this.lastingChoices.forget();
+    this.fileTimers.clear(); this.choiceWrites.clear(); this.lastingChoices.forget(); this.pause.end();
     this.checks.use(null);
     this.retrieval?.dispose();
     this.index?.dispose();
     this.corpusSource = undefined; this.corpus = [];
     void this.scoreCache?.close(); void this.marks?.close();
+    this.autoViews.forget();
     for (const view of [...this.views]) view.unload();
-    this.autoViews.clear();
   }
 }
